@@ -83,7 +83,7 @@ measurement noise.
 
 Inputs:
     x:      The input time series (vector).
-    doCentre: Whether to centre the time series at its median then take absolute values (logical flag)
+    doCentre: Whether to centre the time series such that it has zero median, then take absolute values (logical flag)
     τ:      The embedding and differencing delay in units of the timestep (integer), or :τ
 
 Outputs:
