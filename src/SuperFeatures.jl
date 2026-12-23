@@ -2,9 +2,9 @@ module SuperFeatures
 using MoreMaps
 
 import ..Features: AbstractFeature, Feature, getmethod, getname, getkeywords,
-    getdescription, Identity
-import ..FeatureSets: AbstractFeatureSet, FeatureSet, getmethods, getnames, getdescriptions,
-    getkeywords
+    getdescription, Identity, signature
+import ..FeatureSets: AbstractFeatureSet, FeatureSet, getfeatures, getmethods, getnames,
+    getdescriptions, getkeywords
 import ..FeatureArrays: FeatureVector, AbstractDimArray, FeatureArray, _featuredim,
     LabelledFeatureArray
 using ..DimensionalData
@@ -71,6 +71,7 @@ getname(𝑓::SuperFeature) = 𝑓.name
 getnames(𝑓::SuperFeature) = [𝑓.name]
 getkeywords(𝑓::SuperFeature) = 𝑓.keywords
 getdescription(𝑓::SuperFeature) = 𝑓.description
+signature(𝑓::SuperFeature) = getname(𝑓), signature(getfeature(𝑓)), signature(getsuper(𝑓))
 
 const SuperFeatureSet = FeatureSet{<:AbstractSuperFeature}
 
@@ -92,10 +93,19 @@ function SuperFeatureSet(; features, names, descriptions, keywords, super)
 end
 SuperFeatureSet(f::AbstractFeature) = SuperFeatureSet([f])
 
-function stamp(ℱ, idxs, fs)
+# * Evaluation
+# A feature applies its function to the value of its parent. `values` remembers the parents of
+# one time series, so each is computed once, however many features or other parents use it
+compute(𝑓::AbstractFeature, x, values) = 𝑓(x)
+function compute(𝑓::SuperFeature, x, values)
+    return (getmethod ∘ getfeature)(𝑓)(supervalue(getsuper(𝑓), x, values))
+end
+supervalue(𝑓, x, values) = get!(() -> compute(𝑓, x, values), values, signature(𝑓))
+
+function stamp(𝒇)
     return function f(x)
-        supervals = ℱ(x, Any)
-        return [𝑓(supervals[i]) for (i, 𝑓) in zip(idxs, fs)]
+        values = IdDict{Any, Any}()
+        return [compute(𝑓, x, values) for 𝑓 in getfeatures(𝒇)]
     end
 end
 function (𝒇::SuperFeatureSet)(
@@ -103,11 +113,7 @@ function (𝒇::SuperFeatureSet)(
         return_type::Type = Float64
     ) where {T <: Number}
     F = LabelledFeatureArray(x, Vector{return_type}(undef, length(𝒇)), 𝒇)
-    supers = getsuper.(𝒇)
-    ℱ = supers |> unique |> FeatureSet
-    idxs = indexin(supers, ℱ)
-    fs = [(getmethod ∘ getfeature)(f) for f in collect(𝒇)]
-    F .= stamp(ℱ, idxs, fs)(x)
+    F .= stamp(𝒇)(x)
     return F
 end
 
@@ -116,13 +122,8 @@ function (𝒇::SuperFeatureSet)(
         return_type::Type = Float64;
         chart = Chart()
     )
-    supers = getsuper.(𝒇)
-    ℱ = supers |> unique |> FeatureSet
-    idxs = indexin(supers, ℱ)
-    fs = [(getmethod ∘ getfeature)(f) for f in collect(𝒇)]
-
     F = LabelledFeatureArray(X, Array{return_type}(undef, length(𝒇), size(X)...), 𝒇)
-    Fc = map(stamp(ℱ, idxs, fs), chart, X)
+    Fc = map(stamp(𝒇), chart, X)
     vec(parent(F)) .= Iterators.flatten(Fc)
 
     return F
@@ -149,16 +150,24 @@ function Base.promote_eltype(v1::AbstractFeatureSet, v2::AbstractFeatureSet)
 end
 
 # ! None of these are type stable
-function Base.vcat(V1::A, V2::B) where {A <: AbstractFeatureSet, B <: AbstractFeatureSet}
-    return vcat(V1..., V2...) |> FeatureSet
+function Base.vcat(
+        𝒇::AbstractFeatureSet, 𝒇s::Union{AbstractFeature, AbstractVector{<:AbstractFeature}}...
+    )
+    features = map(𝒈 -> 𝒈 isa AbstractFeatureSet ? getfeatures(𝒈) : 𝒈, 𝒇s)
+    return FeatureSet(vcat(getfeatures(𝒇), features...)) # Base would skip the check, via `similar`
+end
+function Base.reduce(::typeof(vcat), 𝒇s::AbstractVector{<:AbstractFeatureSet})
+    return FeatureSet(reduce(vcat, getfeatures.(𝒇s)))
 end
 (+)(𝒇::AbstractFeatureSet, 𝒇′::AbstractFeatureSet) = vcat(𝒇, 𝒇′)
 (+)(𝒇::AbstractFeature, 𝒇′::AbstractFeature) = FeatureSet([𝒇, 𝒇′])
 function intersect(𝒇::A, 𝒇′::B) where {A <: AbstractFeatureSet, B <: AbstractFeatureSet}
     return FeatureSet(intersect(collect(𝒇), collect(𝒇′)))
 end
-function union(𝒇::A, 𝒇′::B) where {A <: AbstractFeatureSet, B <: AbstractFeatureSet}
-    return FeatureSet(union(collect(𝒇), collect(𝒇′)))
+function union(
+        𝒇::AbstractFeatureSet, 𝒇s::Union{AbstractFeature, AbstractVector{<:AbstractFeature}}...
+    )
+    return vcat(𝒇, 𝒇s...)
 end
 function setdiff(𝒇::A, 𝒇′::B) where {A <: AbstractFeatureSet, B <: AbstractFeatureSet}
     return FeatureSet(setdiff(collect(𝒇), collect(𝒇′)))
@@ -196,7 +205,7 @@ function Base.show(io::IO, m::MIME"text/plain", 𝒇::SuperFeatureSet)
 
     # Count intermediate supers (mids that are different from their root)
     n_mids = sum(
-        sum(!isequal(mid, root) for (mid, _) in children)
+        sum(signature(mid) !== signature(root) for (mid, _) in children)
             for (root, children) in tree
     )
     has_mids = n_mids > 0
@@ -243,7 +252,7 @@ function Base.show(io::IO, m::MIME"text/plain", 𝒇::SuperFeatureSet)
             feat_prefix = is_last_child ? "   " : "│  "
 
             # Check if mid is same as root (no intermediate super)
-            if isequal(mid, root)
+            if signature(mid) === signature(root)
                 # Direct features under root (level 2 = index 2)
                 n_to_show = min(max_per_leaf, length(features))
                 for (fi, f) in enumerate(features[1:n_to_show])
@@ -356,7 +365,7 @@ function _estimate_lines(tree, max_mids, max_per_leaf)
                 break
             end
 
-            if !isequal(mid, root)
+            if signature(mid) !== signature(root)
                 total += 1  # mid line
             end
 
@@ -386,39 +395,26 @@ function _get_root_super(super::AbstractFeature)
     return super
 end
 
+# Group features by a super, keeping supers apart if they are computed separately
+function _group_by_super(getter, features)
+    groups = Pair{AbstractFeature, typeof(features)}[]
+    seen = IdDict{Any, Int}()
+    for 𝑓 in features
+        super = getter(𝑓)
+        i = get!(seen, signature(super)) do
+            push!(groups, super => empty(features))
+            return length(groups)
+        end
+        push!(last(groups[i]), 𝑓)
+    end
+    return groups
+end
+
 # Build a nested tree: root -> intermediate -> features
 # Returns Vector of (root => Vector of (mid => [features]))
 function _build_super_tree(𝒇::SuperFeatureSet)
-    # Group by root super first
-    root_groups = Dict{AbstractFeature, Vector{eltype(𝒇)}}()
-    for f in 𝒇
-        root = _get_root_super(getsuper(f))
-        if !haskey(root_groups, root)
-            root_groups[root] = eltype(𝒇)[]
-        end
-        push!(root_groups[root], f)
-    end
-
-    # For each root, group by immediate super
-    result = Pair{AbstractFeature, Vector{Pair{AbstractFeature, Vector{eltype(𝒇)}}}}[]
-    for (root, features) in root_groups
-        mid_groups = Dict{AbstractFeature, Vector{eltype(𝒇)}}()
-        for f in features
-            mid = getsuper(f)
-            # If mid's parent is root (or mid is root), use mid as the grouping key
-            if !haskey(mid_groups, mid)
-                mid_groups[mid] = eltype(𝒇)[]
-            end
-            push!(mid_groups[mid], f)
-        end
-        # Convert to ordered vector
-        mid_vec = Pair{AbstractFeature, Vector{eltype(𝒇)}}[]
-        for (mid, feats) in mid_groups
-            push!(mid_vec, mid => feats)
-        end
-        push!(result, root => mid_vec)
-    end
-    return result
+    roots = _group_by_super(_get_root_super ∘ getsuper, getfeatures(𝒇))
+    return [root => _group_by_super(getsuper, features) for (root, features) in roots]
 end
 
 end # module

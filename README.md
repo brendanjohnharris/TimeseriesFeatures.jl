@@ -47,7 +47,7 @@ A `FeatureSet` groups features so they can be evaluated together. It can be cons
 𝒇[:sum]              # the :sum Feature
 𝒇[[:sum, :length]]   # a 2-feature FeatureSet
 ```
-They also support array-style set operations: `+` concatenates, `\` (or `setdiff`) removes, and `∩`/`∪` intersect/union by name. Two features are considered equal if their names match.
+They also support array-style set operations: `+` (or `∪`) joins, `\` (or `setdiff`) removes, and `∩` intersects. Two features are considered equal if their names match. Features with the same name in a new or joined set have their functions compared, along with any parents: the first is kept if they are identical, and otherwise an error is thrown.
 
 ## Evaluating features
 A single time series is provided as a `Vector{<:Number}`; multiple time series are stacked into the columns of a `Matrix{<:Number}` (or, more generally, into a higher-dimensional array where the first dimension indexes within a time series). For example:

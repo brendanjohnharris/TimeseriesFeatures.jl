@@ -6,6 +6,8 @@
 - Views and in-place broadcasts by feature name: `view(F, :sum, :)`, `@views F[:sum, 1:3]`, and `F[:sum, :] .= 0`.
 
 ### Changed
+- **Breaking**: features with the same name in a new or joined `FeatureSet` have their functions compared, along with any parents. The first is kept if they are identical; otherwise an `ArgumentError` is thrown. Previously, the constructors and `+` kept both features, and `∪` kept the first without comparing.
+- `FeatureSet(features)` copies the vector `features`, so changing the vector later does not change the set.
 - DimensionalData compat → v0.26 to v0.30. The package does not load with versions before v0.26, which the previous compat allowed.
 - `RAD`'s centering flag is renamed `doAbs` → `doCentre`, matching the RAD package, hctsa (`CR_RAD`) and pyhctsa (`do_centre`). It is positional, so calls are unaffected; the docstring now says that the series is centred such that it has zero median (previously "at 0").
 
@@ -16,6 +18,11 @@
 - The README examples for a shared z-score and for worker processes threw a `MethodError`.
 - `filter(f, 𝒇)`, `map(getname, 𝒇)`, and `map(SuperFeature, 𝒇)` threw errors for a feature set `𝒇`. They now return a `FeatureSet`, a `Vector{Symbol}`, and a `SuperFeatureSet`.
 - The printed tree of a `SuperFeatureSet` had an extra level when a parent was built separately for each feature, and drew a branch as the last when another followed.
+- Two parents with the same name but different functions are each computed when put in one `SuperFeatureSet`. Previously, the features of both were computed from the first parent.
+- A parent used at several levels of a `SuperFeatureSet` is computed once per time series. Previously, it was computed once for each level.
+- `𝒇 ∪ [f, g]` returns a `FeatureSet`. Previously, it returned a plain vector.
+- A `SuperFeatureSet` can mix pairwise features with others, as a `FeatureSet` can. Previously, evaluating the set threw a `MethodError`.
+- `+` took seconds to add a feature to a set of thousands.
 
 ## `0.7.2`
 
