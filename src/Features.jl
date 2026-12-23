@@ -43,6 +43,9 @@ Base.@kwdef struct Feature{F} <: AbstractFeature where {F <: Function}
     keywords::Vector{String} = [""]
 end
 Feature(f::AbstractFeature) = f
+function Feature(method::Function, name = Symbol(method), description = "")
+    return Feature(; method, name, description)
+end
 
 # * AbstractFeature interface
 getmethod(𝑓::Feature) = 𝑓.method
