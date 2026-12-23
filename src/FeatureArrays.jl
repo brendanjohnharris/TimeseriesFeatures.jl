@@ -6,7 +6,7 @@ using MoreMaps
 using DimensionalData
 import DimensionalData: dims, refdims, data, name, metadata, rebuild, parent,
     AbstractDimArray, NoName, Categorical, Unordered
-import DimensionalData.Dimensions: AnonDim, format, NoMetadata
+import DimensionalData.Dimensions: AnonDim, format, NoMetadata, dims2indices
 import Base: Array, getindex, setindex!
 
 export AbstractFeatureArray, AbstractFeatureVector, AbstractFeatureMatrix,
@@ -168,7 +168,7 @@ function getindex(
         A::AbstractFeatureArray{T, 2, D}, 𝑓::Symbol, i,
         I...
     ) where {T, D <: Tuple{FeatDim, AnonDim}}
-    return parent(getindex(A, fidx(𝑓), i, I...))
+    return getindex(parent(A), dims2indices(A, (fidx(𝑓), i, I...))...) # unwrap first: one value has no parent
 end
 function setindex!(A::AbstractFeatureArray, x, 𝑓::FeatureUnion, i, I...)
     return setindex!(A, x, fidx(𝑓), i, I...)

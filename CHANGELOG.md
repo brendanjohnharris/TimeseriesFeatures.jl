@@ -5,6 +5,10 @@
 ### Changed
 - `RAD`'s centering flag is renamed `doAbs` → `doCentre`, matching the RAD package, hctsa (`CR_RAD`) and pyhctsa (`do_centre`). It is positional, so calls are unaffected; the docstring now says that the series is centred such that it has zero median (previously "at 0").
 
+### Fixed
+- `F[:sum, 3]` (one feature by name, one time series by number) threw a `MethodError` for features computed from a plain matrix or a vector of time series.
+- The same indexing unwrapped values that are themselves arrays, returning the parent of a view, a transpose, or a `DimArray` instead of the stored value.
+
 ## `0.7.2`
 
 ### Changed

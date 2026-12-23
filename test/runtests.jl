@@ -157,6 +157,29 @@ end
     @test Array(F) == parent(F)
 end
 
+@testitem "Index one time series by feature name" setup = [Setup] begin
+    F = 𝒇(X)
+    P = copy(parent(F))
+    @test F[:std, 3] === F[σ, 3] === P[2, 3]
+    @test F[:std, end] === P[2, 10]
+    F[:std, 3] += 1
+    @test parent(F)[2, 3] === P[2, 3] + 1
+
+    F = 𝒇(Xd) # named time series
+    @test F[:std, 2] === F[σ, 2] === parent(F)[2, 2]
+
+    F = 𝒇(X)
+    @test F[:std] isa Vector
+    for i in (:, 3:3, [3, 1], isodd.(1:10)) # several time series give a plain array
+        @test F[:std, i] isa Vector
+        @test F[:std, i] == P[2, i]
+    end
+
+    cells = [view(X, i:(i + 1), j) for i in 1:2, j in 1:3]
+    F = FeatureArray(cells, [:a, :b])
+    @test F[:b, 2] === cells[2, 2] # as stored, not its parent
+end
+
 @testitem "SuperFeatures" setup = [Setup] begin
     mu = @inferred SuperFeature(μ)
     @inferred SuperFeature(μ, σ)
