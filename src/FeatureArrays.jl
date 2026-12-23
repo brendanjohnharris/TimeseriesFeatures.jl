@@ -60,7 +60,13 @@ DimensionalData.dimconstructor(::Tuple{<:FeatDim, Vararg}) = FeatureArray
 DimensionalData.dimconstructor(::FeatDim) = FeatureArray
 
 # * Need to overload stack for cases where the inner arrays are DimArrays
-Base.stack(A::FeatureArray) = stack(DimArray(A); dims = 1) |> FeatureArray
+function Base.stack(A::FeatureArray)
+    S = stack(DimArray(A); dims = 1)
+    S isa FeatureArray && return S # DimensionalData < 0.30
+    S isa DimArray && return FeatureArray(S)
+    inner = size(first(A)) # Unlabelled
+    return FeatureArray(reshape(S, size(A)..., inner...), (dims(A)..., map(_ -> AnonDim(), inner)...))
+end
 
 function FeatureArray(
         data::A, dims::Tuple{D, Vararg};

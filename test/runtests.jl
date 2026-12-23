@@ -208,6 +208,30 @@ end
     @test parent(F) == [mean(x), 0, 0, 1000]
 end
 
+@testitem "Stack" setup = [Setup] begin
+    X = randn(100, 3)
+    𝒇 = FeatureSet([Pearson, Covariance])
+    F = 𝒇(X) # Each value is a plain matrix
+    S = stack(F)
+    @test S isa FeatureArray
+    @test size(S) == (2, 3, 3)
+    @test S[:Covariance, 1, 2] == F[:Covariance][1, 2]
+    @test all(parent(S[f]) == F[f] for f in getnames(𝒇))
+
+    D = DimArray(X, (Ti(1:100), Dim{:channel}([:a, :b, :c])))
+    S = stack(𝒇(D)) # Each value is a DimArray, which keeps its dimensions
+    @test S isa FeatureArray
+    @test dims(S)[2:3] == (dims(D, 2), dims(D, 2))
+    @test S[:Covariance, 1, 2] == F[:Covariance][1, 2]
+
+    𝒈 = FeatureSet([x -> [minimum(x), maximum(x)], x -> x[[1, end]]], [:range, :ends], ["", ""], [[""], [""]])
+    G = 𝒈(X[:, 1], Vector{Float64}) # Each value is a vector
+    @test stack(G)[:ends, 2] == X[end, 1]
+    G = FeatureArray([G[i] .+ j for i in 1:2, j in 1:4], [:range, :ends]) # Several time series
+    @test size(stack(G)) == (2, 4, 2)
+    @test stack(G)[:ends, 3, :] == G[:ends, 3]
+end
+
 @testitem "SuperFeatures" setup = [Setup] begin
     mu = @inferred SuperFeature(μ)
     @inferred SuperFeature(μ, σ)
