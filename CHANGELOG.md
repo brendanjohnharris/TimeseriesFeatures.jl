@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Views and in-place broadcasts by feature name: `view(F, :sum, :)`, `@views F[:sum, 1:3]`, and `F[:sum, :] .= 0`.
+
 ### Changed
 - DimensionalData compat → v0.26 to v0.30. The package does not load with versions before v0.26, which the previous compat allowed.
 - `RAD`'s centering flag is renamed `doAbs` → `doCentre`, matching the RAD package, hctsa (`CR_RAD`) and pyhctsa (`do_centre`). It is positional, so calls are unaffected; the docstring now says that the series is centred such that it has zero median (previously "at 0").

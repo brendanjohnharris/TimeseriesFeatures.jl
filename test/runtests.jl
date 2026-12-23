@@ -180,6 +180,34 @@ end
     @test F[:b, 2] === cells[2, 2] # as stored, not its parent
 end
 
+@testitem "Views by feature name" setup = [Setup] begin
+    F = 𝒇(X)
+    for 𝑓 in (:std, σ, [:sum, :std], 𝒇₂)
+        @test view(F, 𝑓) == view(F, 𝑓, :) == F[𝑓]
+        @test (@views F[𝑓, 2:3]) == F[𝑓, 2:3]
+    end
+    @test view(F, :std, :) isa SubArray # plain, like F[:std, :]
+    @test view(𝒇(Xd), :std, :) isa DimArray # labelled, like 𝒇(Xd)[:std, :]
+
+    P = copy(parent(F))
+    view(F, :std, 1:2) .= 0
+    F[σ, 3:4] .= 0
+    F[[:sum, :std], 5] .= 0
+    F[:mean] .+= 1
+    P[2, 1:5] .= P[3, 5] = 0
+    P[1, :] .+= 1
+    @test parent(F) == P # nothing else changed
+
+    F = 𝒇(XX) # multidimensional
+    F[:std, :, 2] .= 0
+    @test parent(F)[2, :, :] == [𝒇(XX)[:std, i, j] * (j != 2) for i in 1:3, j in 1:4]
+
+    F = 𝒇(x) # one time series
+    @test view(F, :std)[] == F[:std]
+    F[[:sum, :std]] .= 0
+    @test parent(F) == [mean(x), 0, 0, 1000]
+end
+
 @testitem "SuperFeatures" setup = [Setup] begin
     mu = @inferred SuperFeature(μ)
     @inferred SuperFeature(μ, σ)
