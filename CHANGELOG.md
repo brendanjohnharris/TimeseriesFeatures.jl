@@ -17,6 +17,7 @@
 - `stack(𝒇(X))` threw a `MethodError` for pairwise features of a plain matrix and, before DimensionalData v0.30, of a `DimArray`.
 - The README examples for a shared z-score and for worker processes threw a `MethodError`.
 - `filter(f, 𝒇)`, `map(getname, 𝒇)`, and `map(SuperFeature, 𝒇)` threw errors for a feature set `𝒇`. They now return a `FeatureSet`, a `Vector{Symbol}`, and a `SuperFeatureSet`.
+- `Feature(mean)` and `FeatureSet([sum, length])` threw a `MethodError`, although the name, description, and keywords are documented as optional.
 - The printed tree of a `SuperFeatureSet` had an extra level when a parent was built separately for each feature, and drew a branch as the last when another followed.
 - Two parents with the same name but different functions are each computed when put in one `SuperFeatureSet`. Previously, the features of both were computed from the first parent.
 - A parent used at several levels of a `SuperFeatureSet` is computed once per time series. Previously, it was computed once for each level.

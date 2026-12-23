@@ -963,6 +963,19 @@ end
     end
 end
 
+@testitem "Optional arguments" setup = [Setup] begin
+    f = @inferred Feature(mean)
+    @test (getmethod(f), getname(f), getdescription(f), getkeywords(f)) == (mean, :mean, "", [""])
+    @test getname(Feature(mean, :average)) == :average
+    @test getdescription(Feature(mean, :average, "∑x/n")) == "∑x/n"
+    @test Feature(μ) === μ # features are functions too
+
+    @test FeatureSet([sum, length])([1, 2, 4]) == [7, 3]
+    @test getnames(FeatureSet([sum, length], [:a, :b])) == [:a, :b]
+    @test getdescriptions(FeatureSet([sum, length], [:a, :b], ["∑x¹", "∑x⁰"])) == ["∑x¹", "∑x⁰"]
+    @test getnames(FeatureSet(sum)) == [:sum]
+end
+
 @testitem "Keyword constructors" setup = [Setup] begin
     using Test, TimeseriesFeatures
     methods = [sum, length]
