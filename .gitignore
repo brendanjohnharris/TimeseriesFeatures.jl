@@ -8,6 +8,8 @@
 *.pb.gz
 *.parquet
 .CondaPkg/
+.claude/
+.gitnexus/
 .vscode
 /docs/Manifest.toml
 /docs/build/
