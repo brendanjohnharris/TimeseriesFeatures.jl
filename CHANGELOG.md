@@ -14,6 +14,7 @@
 - The same indexing unwrapped values that are themselves arrays, returning the parent of a view, a transpose, or a `DimArray` instead of the stored value.
 - `stack(𝒇(X))` threw a `MethodError` for pairwise features of a plain matrix and, before DimensionalData v0.30, of a `DimArray`.
 - The README examples for a shared z-score and for worker processes threw a `MethodError`.
+- `filter(f, 𝒇)`, `map(getname, 𝒇)`, and `map(SuperFeature, 𝒇)` threw errors for a feature set `𝒇`. They now return a `FeatureSet`, a `Vector{Symbol}`, and a `SuperFeatureSet`.
 
 ## `0.7.2`
 

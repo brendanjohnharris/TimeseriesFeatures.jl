@@ -318,6 +318,21 @@ end
     @test_nowarn display(𝒇₁)
 end
 
+@testitem "Filter and map" setup = [Setup] begin
+    @test getnames(filter(𝑓 -> getname(𝑓) != :std, 𝒇)) == [:mean, :sum, :length]
+    @test filter(𝑓 -> getname(𝑓) == :fast1, fast) isa SuperFeatureSet
+    @test isempty(filter(Returns(false), 𝒇)::FeatureSet)
+
+    for 𝒈 in (𝒇, fast, FeatureSet([Pearson]), view(𝒇, 2:3))
+        @test map(getname, 𝒈)::Vector{Symbol} == getname.(𝒈)
+        @test map(getname, Chart(), 𝒈)::Vector{Symbol} == getname.(𝒈)
+    end
+    @test map(identity, 𝒇)::FeatureSet == 𝒇
+    @test map(identity, 𝒇[1:1])::FeatureSet == 𝒇[1:1]
+    @test map(SuperFeature, 𝒇) isa SuperFeatureSet # another type of feature
+    @test map(SuperFeature, 𝒇)(X) == 𝒇(X)
+end
+
 @testitem "Multidimensional arrays" setup = [Setup] begin
     X = rand(100, 3, 3)
     @test_nowarn 𝒇₁(X)

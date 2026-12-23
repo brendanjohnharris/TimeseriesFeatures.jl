@@ -3,7 +3,7 @@ import ..Features: AbstractFeature, Feature, getname, getmethod, getkeywords,
     getdescription,
     formatshort
 using DimensionalData
-import Base: show, size, getindex, setindex!, similar, eltype, deleteat!, filter, convert,
+import Base: show, size, getindex, setindex!, similar, eltype, deleteat!, map, convert,
     promote_rule, IndexStyle
 
 export AbstractFeatureSet, FeatureSet,
@@ -87,13 +87,17 @@ IndexStyle(::AbstractFeatureSet) = IndexLinear()
 eltype(::FeatureSet{T}) where {T} = T
 eltype(::Type{FeatureSet{T}}) where {T} = T
 
-function similar(::T, ::Type{S}, dims::Dims) where {S, T <: AbstractFeatureSet}
-    return FeatureSet(Vector{eltype(T)}(undef, dims[1]))
+function similar(::T, ::Type{<:AbstractFeature}, dims::Dims{1}) where {T <: AbstractFeatureSet}
+    return FeatureSet(Vector{eltype(T)}(undef, dims))
+end
+similar(𝒇::AbstractFeatureSet, ::Type{S}, dims::Dims) where {S} = similar(getfeatures(𝒇), S, dims)
+
+function map(f, 𝒇::AbstractFeatureSet) # Base would try to keep the feature type of 𝒇
+    y = map(f, getfeatures(𝒇))
+    return y isa AbstractVector{<:AbstractFeature} ? FeatureSet(y) : y
 end
 
 deleteat!(𝒇::AbstractFeatureSet, args...) = deleteat!(𝒇.features, args...)
-
-filter(f, 𝒇::T) where {T <: AbstractFeatureSet} = T(filter(f, getfeatures(𝒇)))
 
 (𝒇::AbstractFeatureSet)(x, f::Symbol) = 𝒇[f](x)
 (𝒇::AbstractFeatureSet)(𝒳::AbstractDimStack) = map(𝒇, 𝒳)
