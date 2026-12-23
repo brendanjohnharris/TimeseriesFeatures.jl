@@ -333,6 +333,16 @@ end
     @test map(SuperFeature, 𝒇)(X) == 𝒇(X)
 end
 
+@testitem "Printed tree" setup = [Setup] begin
+    parent() = Feature(x -> abs.(x), :abs, "", [""]) # identical, but a new object each time
+    middle(n) = SuperFeature(Feature(x -> x .+ n, Symbol(:plus, n), "", [""]), parent())
+    𝒈 = SuperFeatureSet([SuperFeature(μ, middle(1)), SuperFeature(σ, middle(2)), SuperFeature(𝒇[:sum], parent())])
+    tree = split(sprint(show, MIME("text/plain"), 𝒈), '\n')
+    @test tree[1:2] == ["SuperFeatureSet (1 → 2 → 3 features)", "└─ abs (3)"]
+    @test count(startswith(r"   ├─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 2
+    @test count(startswith(r"   └─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 1 # only the last branch
+end
+
 @testitem "Multidimensional arrays" setup = [Setup] begin
     X = rand(100, 3, 3)
     @test_nowarn 𝒇₁(X)

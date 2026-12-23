@@ -196,7 +196,7 @@ function Base.show(io::IO, m::MIME"text/plain", 𝒇::SuperFeatureSet)
 
     # Count intermediate supers (mids that are different from their root)
     n_mids = sum(
-        sum(mid != root for (mid, _) in children)
+        sum(!isequal(mid, root) for (mid, _) in children)
             for (root, children) in tree
     )
     has_mids = n_mids > 0
@@ -243,12 +243,12 @@ function Base.show(io::IO, m::MIME"text/plain", 𝒇::SuperFeatureSet)
             feat_prefix = is_last_child ? "   " : "│  "
 
             # Check if mid is same as root (no intermediate super)
-            if mid == root
+            if isequal(mid, root)
                 # Direct features under root (level 2 = index 2)
                 n_to_show = min(max_per_leaf, length(features))
                 for (fi, f) in enumerate(features[1:n_to_show])
                     is_last_feat = (fi == n_to_show) && (length(features) <= max_per_leaf)
-                    print(io, child_prefix, is_last_feat ? "└─ " : "├─ ")
+                    print(io, child_prefix, is_last_feat ? mid_prefix : "├─ ")
                     printstyled(
                         io, string(getname(f)),
                         color = TREE_COLORS[min(2, length(TREE_COLORS))]
@@ -256,7 +256,7 @@ function Base.show(io::IO, m::MIME"text/plain", 𝒇::SuperFeatureSet)
                     println(io)
                 end
                 if length(features) > max_per_leaf
-                    print(io, child_prefix, "└─ ")
+                    print(io, child_prefix, mid_prefix)
                     printstyled(
                         io, "... $(length(features) - max_per_leaf) more",
                         color = :light_black
@@ -356,7 +356,7 @@ function _estimate_lines(tree, max_mids, max_per_leaf)
                 break
             end
 
-            if mid != root
+            if !isequal(mid, root)
                 total += 1  # mid line
             end
 
