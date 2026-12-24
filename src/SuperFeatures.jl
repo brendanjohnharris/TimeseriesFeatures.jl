@@ -150,14 +150,18 @@ function Base.promote_eltype(v1::AbstractFeatureSet, v2::AbstractFeatureSet)
 end
 
 # ! None of these are type stable
+# Base would skip the check, via `similar`
+function joinfeatures(vectors)
+    full = filter(!isempty, vectors) # An empty set would change the type of the others
+    return FeatureSet(isempty(full) ? first(vectors) : reduce(vcat, full))
+end
 function Base.vcat(
         𝒇::AbstractFeatureSet, 𝒇s::Union{AbstractFeature, AbstractVector{<:AbstractFeature}}...
     )
-    features = map(𝒈 -> 𝒈 isa AbstractFeatureSet ? getfeatures(𝒈) : 𝒈, 𝒇s)
-    return FeatureSet(vcat(getfeatures(𝒇), features...)) # Base would skip the check, via `similar`
+    return joinfeatures([𝒈 isa AbstractFeature ? [𝒈] : collect(𝒈) for 𝒈 in (𝒇, 𝒇s...)])
 end
 function Base.reduce(::typeof(vcat), 𝒇s::AbstractVector{<:AbstractFeatureSet})
-    return FeatureSet(reduce(vcat, getfeatures.(𝒇s)))
+    return joinfeatures(collect.(𝒇s))
 end
 (+)(𝒇::AbstractFeatureSet, 𝒇′::AbstractFeatureSet) = vcat(𝒇, 𝒇′)
 (+)(𝒇::AbstractFeature, 𝒇′::AbstractFeature) = FeatureSet([𝒇, 𝒇′])

@@ -473,6 +473,22 @@ end
     @test 𝒑(y, [2.0, 1.0, 5.0]) ≈ [cor(y, [2, 1, 5]), 100cov(y, [2, 1, 5])]
 end
 
+@testitem "Sets of only pairwise features" setup = [Setup] begin
+    𝒑, none = FeatureSet([Pearson, Covariance]), 𝒇[1:0]
+    𝒔 = PairwiseSuperFeatureSet(SuperFeature.([Pearson, Covariance]))
+    for 𝒈 in (
+            𝒑 + none, none + 𝒑, SuperFeatureSet(𝒇)[1:0] + 𝒑, 𝒑 ∪ none, reduce(vcat, [𝒑, none]),
+            𝒔 + none, 𝒔 + Pearson, SuperFeature(Pearson) + Covariance, map(SuperFeature, 𝒑),
+            SuperFeatureSet(𝒑), SuperFeatureSet([Pearson, Covariance]),
+        )
+        @test 𝒈(X) == 𝒑(X) # each value is a matrix
+    end
+    @test isempty((none + none)::FeatureSet)
+    𝒎 = SuperFeature(μ) + Pearson
+    @test 𝒎 isa SuperFeatureSet
+    @test 𝒎(x) ≈ [mean(x), 1]
+end
+
 @testitem "Feature types with settings" setup = [Setup] begin
     struct Scaled <: AbstractFeature
         method::Function
@@ -512,6 +528,7 @@ end
     @test_throws "two features are named :a" 𝒂 ∪ [g]
     @test 𝒂 ∪ [h] == 𝒂 && 𝒂 ∪ [h] isa FeatureSet
     @test [𝒂; [f, h]] == [𝒂; h; [f]] == 𝒂
+    @test [𝒂; [f, h]] isa FeatureSet && [𝒂; h; [f]] isa FeatureSet
     𝒃 = [𝒂; [Feature(minimum, :m, "", ["k"])]; SuperFeatureSet([SuperFeature(sum, :s, "", ["k"], f)])]
     @test 𝒃 isa SuperFeatureSet
     @test 𝒃([1.0, 2.0, 3.0]) == [6, 3, 1, 6]

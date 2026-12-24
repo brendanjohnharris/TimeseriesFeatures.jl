@@ -5,7 +5,8 @@ export PairwiseFeature, PairwiseFeatureSet, AbstractPairwiseFeature, SuperPairwi
     SuperPairwiseFeatureSet, PairwiseSuperFeatureSet
 import ..Features: AbstractFeature, Feature, getmethod, getname, getkeywords,
     getdescription, Identity, operation
-import ..FeatureSets: AbstractFeatureSet, FeatureSet, getfeatures, getnames, getname
+import ..FeatureSets: AbstractFeatureSet, FeatureSet, getfeatures, getnames, getname,
+    uniquefeatures
 import ..FeatureArrays: FeatureArray, FeatureVector, _featuredim, LabelledFeatureArray
 import ..SuperFeatures: AbstractSuperFeature, SuperFeature, getsuper, getmethod, getfeature,
     compute, supervalue, SuperFeatureSet
@@ -23,6 +24,7 @@ end
 const SuperPairwiseFeature = SuperFeature{<:AbstractPairwiseFeature}
 const PairwiseUnion = Union{PairwiseFeature, SuperPairwiseFeature}
 SuperFeature(f::PairwiseFeature) = SuperFeature(f, Identity)
+Base.convert(::Type{SuperFeature}, f::PairwiseFeature) = SuperFeature(f)
 
 # * AbstractFeature interface
 getmethod(𝑓::PairwiseFeature) = 𝑓.method
@@ -120,6 +122,12 @@ function LabelledFeatureArray(
     return F
 end
 
+# Pairwise sets are evaluated by type, which a vector of super features can lose
+function uniquefeatures(features::AbstractVector{<:SuperFeature})
+    kept = @invoke uniquefeatures(features::AbstractVector{<:AbstractFeature})
+    pairwise = !isempty(kept) && all(𝑓 -> 𝑓 isa SuperPairwiseFeature, kept)
+    return pairwise ? Vector{SuperPairwiseFeature}(kept) : kept
+end
 function PairwiseSuperFeatureSet(f::Vector{<:AbstractSuperFeature})
     f = _SuperPairwiseFeatureSet(f)
     return FeatureSet(f)::SuperPairwiseFeatureSet

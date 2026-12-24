@@ -72,10 +72,9 @@ G = 𝒈₂(X) # The intersection contains the :sum of the first argument to ∩
 """
 struct FeatureSet{T} <: AbstractFeatureSet where {T}
     features::Vector{T}
-    function FeatureSet(
-            features::AbstractVector{T}; check = true
-        ) where {T <: AbstractFeature}
-        return new{T}(check ? uniquefeatures(features) : features) # Not for `similar` or indexing
+    function FeatureSet(features::AbstractVector{<:AbstractFeature}; check = true)
+        check && (features = uniquefeatures(features)) # Not for `similar` or indexing
+        return new{eltype(features)}(features)
     end
 end
 
