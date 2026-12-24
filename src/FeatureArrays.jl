@@ -64,8 +64,9 @@ function Base.stack(A::FeatureArray)
     S = stack(DimArray(A); dims = 1)
     S isa FeatureArray && return S # DimensionalData < 0.30
     S isa DimArray && return FeatureArray(S)
-    inner = size(first(A)) # Unlabelled
-    return FeatureArray(reshape(S, size(A)..., inner...), (dims(A)..., map(_ -> AnonDim(), inner)...))
+    cell = first(A)
+    inner = cell isa AbstractDimArray ? dims(cell) : map(_ -> AnonDim(), size(cell))
+    return FeatureArray(reshape(S, size(A)..., size(cell)...), (dims(A)..., inner...))
 end
 
 function FeatureArray(

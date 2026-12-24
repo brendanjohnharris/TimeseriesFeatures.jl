@@ -236,6 +236,11 @@ end
     G = FeatureArray([G[i] .+ j for i in 1:2, j in 1:4], [:range, :ends]) # Several time series
     @test size(stack(G)) == (2, 4, 2)
     @test stack(G)[:ends, 3, :] == G[:ends, 3]
+
+    double = SuperFeatureSet(Feature(x -> 2x, :double, "", [""]))
+    S = stack(double(eachslice(D, dims = 2), Any)) # Labelled values for several time series
+    @test S == reshape(2X', 1, 3, 100)
+    @test dims(S, 3) == dims(D, 1)
 end
 
 @testitem "SuperFeatures" setup = [Setup] begin
