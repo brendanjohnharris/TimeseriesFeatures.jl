@@ -73,6 +73,9 @@ function bandpower end
 bandpower(::Any...) = _needsdsp()
 
 _numname(x) = x isa AbstractFloat && isinteger(x) ? Integer(x) : x # 1000 and 1000.0 alike
+_numvalue(x) = x isa Integer ? float(x) : x # so 1000 and 1000.0 also give identical functions
+_welch(fs) = x -> maybe_welch_pgram(x; fs)
+_band(lo, hi) = p -> bandpower(p, lo, hi)
 
 """
     BandPower(edges; fs = 1, name = Symbol(:BandPower_, fs), psd)
@@ -88,11 +91,12 @@ The default `psd` uses Welch segments of `length(x) ÷ 8`, giving a frequency re
 `8fs / length(x)`; bands narrower than this contain no frequency bin and so are `0`. Pass a
 `psd` with longer segments (and a matching `name`) to resolve narrow bands.
 
-Features are identified by their names alone, so `name` carries `fs`: two sets differing in
+Features are looked up by their names, so `name` carries `fs`: two sets differing in
 `fs` are named apart and keep their own spectra when combined, while two sets sharing an
 `fs` correctly share one spectrum. Names use numeric values rather than types, so `fs = 1000`
 and `fs = 1000.0` share a spectrum. A custom `psd` is not reflected in the name and so needs
-its own `name`; otherwise its spectrum aliases to that of any set with a matching `fs`.
+its own `name`; otherwise joining it to a set with a matching `fs` and another `psd` throws
+an error for any band that is in both.
 
 # Examples
 ```julia
@@ -103,7 +107,7 @@ F = (𝒇 + 𝒈)(x)
 """
 function BandPower(
         edges; fs = 1, name = Symbol(:BandPower_, _numname(fs)),
-        psd = x -> maybe_welch_pgram(x; fs)
+        psd = _welch(_numvalue(fs))
     )
     super = Feature(
         psd, Symbol(name, :_PSD),
@@ -111,7 +115,7 @@ function BandPower(
     )
     bands = collect(zip(edges[1:(end - 1)], edges[2:end]))
     return SuperFeatureSet(
-        [p -> bandpower(p, lo, hi) for (lo, hi) in bands],
+        [_band(_numvalue(lo), _numvalue(hi)) for (lo, hi) in bands],
         [Symbol(name, :_, _numname(lo), :_, _numname(hi)) for (lo, hi) in bands],
         ["Power in the frequency band [$lo, $hi)" for (lo, hi) in bands],
         [["spectral", "power"] for _ in bands],

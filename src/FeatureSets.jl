@@ -1,7 +1,7 @@
 module FeatureSets
 import ..Features: AbstractFeature, Feature, getname, getmethod, getkeywords,
     getdescription,
-    formatshort
+    formatshort, operation
 using DimensionalData
 import Base: show, size, getindex, setindex!, similar, eltype, deleteat!, map, convert,
     promote_rule, IndexStyle
@@ -10,6 +10,33 @@ export AbstractFeatureSet, FeatureSet,
     getfeatures, getmethods, getnames, getkeywords, getdescriptions
 
 abstract type AbstractFeatureSet <: AbstractVector{AbstractFeature} end
+
+"""
+    uniquefeatures(features)
+
+Keep the first of any `features` that share both a name and a function.
+Throws an `ArgumentError` if two features share a name but not a function.
+"""
+function uniquefeatures(features::AbstractVector{T}) where {T <: AbstractFeature}
+    firsts = Dict{Symbol, T}()
+    kept = T[]
+    for 𝑓 in features
+        name = getname(𝑓)
+        if !haskey(firsts, name)
+            firsts[name] = 𝑓
+            push!(kept, 𝑓)
+        elseif operation(firsts[name]) !== operation(𝑓)
+            throw(
+                ArgumentError(
+                    "two features are named $(repr(name)). Their functions (and parents, if \
+                    any) were compared but look different, so refusing to decide which to \
+                    keep. Rename one of them."
+                )
+            )
+        end
+    end
+    return kept
+end
 
 """
     FeatureSet(methods, [names, descriptions, keywords])
@@ -22,6 +49,9 @@ A `FeatureSet` can be called on a time-series vector or matrix `X` (with time se
 Subsets of a `FeatureSet` `𝒇` can be obtained by indexing with feature names (as symbols) or the regular linear and logical indices.
 `FeatureSet`s also support simple set operations defined for arrays, such as unions and intersections, as well as convenient syntax for concatenation (`+`) and set differencing (`\\`).
 Note that two features are considered the same (`isequal') if and only if their names are equal.
+
+Features with the same name in a new or joined (`+` or `∪`) set have their functions compared, along with any parents. The first feature is kept if they are identical (`===`); otherwise an `ArgumentError` is thrown. Two different parents may share a name, since each feature is given the value of its own parent.
+An anonymous function written twice gives two different functions.
 
 # Examples
 ```julia
@@ -42,7 +72,10 @@ G = 𝒈₂(X) # The intersection contains the :sum of the first argument to ∩
 """
 struct FeatureSet{T} <: AbstractFeatureSet where {T}
     features::Vector{T}
-    FeatureSet(features::AbstractVector{T}) where {T <: AbstractFeature} = new{T}(features)
+    function FeatureSet(features::AbstractVector{<:AbstractFeature}; check = true)
+        check && (features = uniquefeatures(features)) # Not for `similar` or indexing
+        return new{eltype(features)}(features)
+    end
 end
 
 function FeatureSet(methods::AbstractVector{<:Function}, args...)
@@ -52,7 +85,7 @@ FeatureSet(methods::Function, args...) = [Feature(methods, args...)] |> FeatureS
 function FeatureSet(; methods, names, descriptions, keywords)
     return FeatureSet(methods, names, descriptions, keywords)
 end
-FeatureSet(f::AbstractFeature) = FeatureSet([f])
+FeatureSet(f::AbstractFeature; kwargs...) = FeatureSet([f]; kwargs...)
 
 getfeatures(𝒇::FeatureSet) = 𝒇.features
 function getmethods(𝒇::Array{T, N})::Array{Function, N} where {T <: AbstractFeature, N}
@@ -66,7 +99,7 @@ getdescriptions(𝒇::AbstractFeatureSet) = getdescription.(𝒇)
 size(𝒇::AbstractFeatureSet) = size(getfeatures(𝒇))
 
 getindex(𝒇::AbstractFeatureSet, i::Int) = getfeatures(𝒇)[i] # ! Not type stable
-getindex(𝒇::AbstractFeatureSet, I) = FeatureSet(getfeatures(𝒇)[I])
+getindex(𝒇::AbstractFeatureSet, I) = FeatureSet(getfeatures(𝒇)[I]; check = false)
 
 function getindex(𝒇::AbstractFeatureSet, 𝐟::Vector{Symbol})
     i = [findfirst(x -> x == f, getnames(𝒇)) for f in 𝐟]
@@ -88,7 +121,7 @@ eltype(::FeatureSet{T}) where {T} = T
 eltype(::Type{FeatureSet{T}}) where {T} = T
 
 function similar(::T, ::Type{<:AbstractFeature}, dims::Dims{1}) where {T <: AbstractFeatureSet}
-    return FeatureSet(Vector{eltype(T)}(undef, dims))
+    return FeatureSet(Vector{eltype(T)}(undef, dims); check = false)
 end
 similar(𝒇::AbstractFeatureSet, ::Type{S}, dims::Dims) where {S} = similar(getfeatures(𝒇), S, dims)
 

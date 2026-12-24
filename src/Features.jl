@@ -18,6 +18,11 @@ functionality. For compatibility with other `TimeseresFeatures` types, define:
 - `getname(𝑓::AbstractFeature)
 - `getkeywords(𝑓::AbstractFeature)
 - `getdescription(𝑓::AbstractFeature)`
+
+Feature sets compare features of the same name, and parents, by their
+`TimeseriesFeatures.Features.operation(𝑓)` (with `===`), which defaults to the feature.
+Define it for a type with mutable fields, such as a vector of keywords; otherwise, a rebuilt
+copy counts as a different feature.
 """
 abstract type AbstractFeature <: Function end
 
@@ -65,6 +70,10 @@ end
 # For indexing: any features with the same name are the same feature
 hash(𝑓::AbstractFeature, h::UInt) = hash(𝑓.name, h)
 (Base.isequal)(𝑓::AbstractFeature, 𝑓′::AbstractFeature) = Base.isequal(hash(𝑓), hash(𝑓′))
+# For feature sets: the functions and parents of a feature, to compare with `===`
+operation(𝑓::AbstractFeature) = 𝑓 # Other types may hold anything
+operation(𝑓::Feature) = getmethod(𝑓)
+signature(𝑓::AbstractFeature) = getname(𝑓), operation(𝑓) # Parents are told apart by name as well
 
 # * Display
 function commasep(x)

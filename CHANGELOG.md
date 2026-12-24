@@ -1,5 +1,20 @@
 # Changelog
 
+## `0.8.0`
+
+### Changed
+- **Breaking**: when two features in a new or joined (`+` or `∪`) `FeatureSet` share a name, their functions are compared, along with any parents. The first feature is kept if they are identical; otherwise an `ArgumentError` is thrown, and one of the features needs another name. An anonymous function written twice counts as two different functions. Previously, the constructors and `+` kept both features, and `∪` kept the first without comparing.
+- Features of a custom type are compared with `===`, unless the type defines `TimeseriesFeatures.Features.operation` (see the `AbstractFeature` docstring).
+- `𝒇 ∪ [f, g]` returns a `FeatureSet` instead of a plain vector.
+- `FeatureSet(features)` copies the vector `features`, so changing the vector later does not change the set.
+
+### Fixed
+- Two different parents with the same name are each computed when used in one `SuperFeatureSet`. Previously, the features of both were computed from the first parent, giving wrong values for the second.
+- A `SuperFeatureSet` can contain pairwise features, as a `FeatureSet` can. Previously, evaluating the set threw a `MethodError` unless it was made with `PairwiseSuperFeatureSet`.
+- A parent used by features and by other parents of a `SuperFeatureSet` is computed once per time series, not once for each level.
+- A `SuperPairwiseFeatureSet` computes each parent once, not twice, when a time series is compared with itself.
+- Adding a feature to a set of thousands with `+` could take seconds.
+
 ## `0.7.3`
 
 ### Added

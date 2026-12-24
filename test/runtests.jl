@@ -27,7 +27,7 @@ using TestItemRunner
     _fast1 = Feature(x -> 1.0, :fast1, "Fast feature", ["distribution"])
     _fast2 = Feature(x -> 2.0, :fast2, "Fast feature", ["distribution"])
     timestwo = Feature(x -> 2x, :timestwo, "Fast feature", ["distribution"])
-    fast = SuperFeatureSet([SuperFeature(timestwo, _fast1), SuperFeature(timestwo, _fast2)])
+    fast = SuperFeatureSet(SuperFeature.([timestwo], [_fast1, _fast2]; merge = true))
     𝒇₁ = FeatureSet(
         [sum, length], [:sum, :length], ["∑x¹", "∑x⁰"],
         [["distribution"], ["sampling"]]
@@ -359,6 +359,187 @@ end
     @test count(startswith(r"   └─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 1 # only the last branch
     abs2 = SuperFeature(Feature(x -> x .^ 2, :abs, "", [""]), parent()) # named like its own parent
     @test first(printed(SuperFeatureSet(SuperFeature(μ, abs2)))) == "SuperFeatureSet (1 → 1 → 1 features)"
+end
+
+@testitem "Features with the same name" setup = [Setup] begin
+    𝑓 = Feature(sum, :a, "first", ["k"])
+    𝑓₂ = Feature(sum, :a, "second", ["k"])
+    𝑔 = Feature(prod, :a, "third", ["k"])
+    𝒂, 𝒃 = FeatureSet(𝑓), FeatureSet(μ)
+
+    # * Identical functions: the first is kept
+    @test getdescriptions(FeatureSet([𝑓, 𝑓₂])) == ["first"]
+    for 𝒈 in (𝑓 + 𝑓₂, 𝒂 + 𝑓₂, 𝒂 ∪ 𝑓₂, vcat(𝒂, 𝒂, 𝒂), reduce(vcat, [𝒂, 𝒂]))
+        @test 𝒈 == 𝒂
+    end
+    @test getnames(𝒂 + 𝒃 + 𝑓₂) == getnames([𝒂; μ; 𝑓₂]) == [:a, :mean]
+    @test getnames(𝒂 + SuperFeature(𝑓₂)) == [:a]
+    named(n) = SuperFeature(Feature(sum, n, "", ["k"]), μ; name = :a)
+    @test length(named(:b) + named(:c)) == 1 # names within a feature do not matter
+
+    # * Different functions: an error, however the set is made
+    for h in (
+            () -> FeatureSet([𝑓, 𝑔]),
+            () -> FeatureSet([sum, prod], [:a, :a], ["", ""], [["k"], ["k"]]),
+            () -> SuperFeatureSet([𝑓, 𝑔]),
+            () -> SuperFeatureSet([sum, prod], [:a, :a], ["", ""], [["k"], ["k"]], μ),
+            () -> 𝑓 + 𝑔, () -> 𝒂 + 𝑔, () -> 𝒂 ∪ 𝑔, () -> union(𝒂, 𝒃, FeatureSet(𝑔)),
+            () -> [𝒂; 𝒃; FeatureSet(𝑔)], () -> [𝒂; 𝒃; 𝑔], () -> [𝒂 + 𝒃; 𝑔],
+            () -> reduce(vcat, [𝒂, 𝒃, FeatureSet(𝑔)]),
+            () -> 𝒂 + SuperFeature(𝑓, μ), # same function, different parents
+            () -> map(h -> Feature(getmethod(h), :a, "", ["k"]), 𝒂 + 𝒃),
+        )
+        @test_throws ArgumentError h()
+        @test_throws "two features are named :a" h()
+        @test_throws "look different, so refusing to decide" h()
+    end
+
+    # * These go by name alone
+    @test 𝒂 ∩ 𝑔 == 𝒂
+    @test isempty(𝒂 \ 𝑔)
+
+    # * Indexing returns what was asked for
+    @test getnames((𝒂 + 𝒃)[[1, 1]]) == [:a, :a]
+    @test copy(𝒂 + 𝒃) == 𝒂 + 𝒃
+end
+
+@testitem "Parents with the same name" setup = [Setup] begin
+    parent1() = Feature(x -> x .+ 1, :p, "", ["k"]) # identical every time
+    p, q = parent1(), Feature(x -> 10x, :p, "", ["k"])
+    middle(p, name) = SuperFeature(x -> 2x, name, "", ["k"], p)
+    y = [1.0, 2.0, 3.0]
+    s₁, s₂ = SuperFeature(sum, :s₁, "", ["k"], p), SuperFeature(prod, :s₂, "", ["k"], parent1())
+
+    @test SuperFeatureSet([s₁, s₂])(y) == [9, 24]
+    @test (FeatureSet(s₁) + s₂)([y y]) == [9 9; 24 24]
+
+    # * Parents with one name and different functions are each computed
+    s₃ = SuperFeature(sum, :s₃, "", ["k"], q)
+    @test SuperFeatureSet([s₁, s₃])(y) == [9, 60] == [s₁(y), s₃(y)]
+    @test (FeatureSet(s₁) + s₃ + s₂)([y y]) == [9 9; 60 60; 24 24]
+    𝒎 = SuperFeatureSet([SuperFeature(μ, middle(p, :m₁)), SuperFeature(σ, middle(q, :m₂))])
+    @test 𝒎(y) ≈ [mean(2 .* (y .+ 1)), std(20y)] # parents of parents
+    @test_throws "two features are named :s₁" FeatureSet(s₁) + SuperFeature(sum, :s₁, "", ["k"], q)
+    @test_throws "two features are named :s₁" FeatureSet(s₁) + SuperFeature(prod, :s₁, "", ["k"], p)
+    𝒏 = SuperFeatureSet([SuperFeature(sum, :a, "", ["k"], middle(p, :m)), SuperFeature(sum, :b, "", ["k"], SuperFeature(x -> 3x, :m, "", ["k"], p))])
+    @test 𝒏(y) == [18, 27] # middle parents with one name and parent, and different functions
+
+    # * Parents with different names are computed separately, even if they share a function
+    draw = Feature(x -> rand(), :r, "", ["k"])
+    draws = (draw, Feature(getmethod(draw), :r′, "", ["k"]), SuperFeature(draw, p), SuperFeature(draw, p; merge = true))
+    𝒓 = SuperFeatureSet([SuperFeature(identity, n, "", ["k"], r) for (n, r) in zip((:a, :b, :c, :d), draws)])
+    @test allunique(𝒓(y))
+    both(x) = 1.0
+    both(x, y) = 2.0
+    𝒃 = SuperFeatureSet([SuperFeature(identity, :a, "", ["k"], Feature(both, :p, "", ["k"])), SuperFeature(identity, :b, "", ["k"], PairwiseFeature(both, :p, "", ["k"]))])
+    @test 𝒃(y) == [1, 2] # a plain parent and a pairwise one with the same name and function
+    ρ = SuperFeature(Pearson, p) # a pairwise feature with a parent, as a parent and beside other features
+    𝒒 = SuperFeatureSet([SuperFeature(x -> 2x, :a, "", ["k"], ρ), s₁, ρ])
+    @test 𝒒(y) ≈ [2, 9, 1]
+    @test 𝒒([y 2y]) ≈ [2 2; 9 15; 1 1] # each series with itself, as in a `FeatureSet`
+
+    # * Each distinct parent is computed once
+    calls = Ref(0)
+    counted = Feature(x -> (calls[] += 1; x .+ 1), :p, "", ["k"])
+    𝒄 = SuperFeatureSet(
+        [
+            SuperFeature(f, n, "", ["k"], c) for (f, n, c) in
+                zip((sum, prod, maximum, sum), (:a, :b, :c, :d), (counted, q, counted, q))
+        ]
+    )
+    @test 𝒄(y) == [9, 6000, 4, 60]
+    @test calls[] == 1
+    calls[] = 0
+    𝒅 = SuperFeatureSet([SuperFeature(sum, :a, "", ["k"], counted), SuperFeature(sum, :b, "", ["k"], middle(counted, :m))])
+    @test 𝒅(y) == [9, 18]
+    @test calls[] == 1 # at two levels
+    @test 𝒅([y y]) == [9 9; 18 18]
+    @test calls[] == 3 # once more for each time series
+    calls[] = 0
+    copies = [Feature(getmethod(counted), :p, "", ["k"]) for _ in 1:2]
+    @test SuperFeatureSet(SuperFeature.([sum, prod], [:a, :b], "", [["k"]], copies))(y) == [9, 24]
+    @test calls[] == 1 # built separately
+
+    # * The tree separates parents that are computed separately
+    tree(𝒇) = sprint(show, MIME("text/plain"), 𝒇)
+    @test occursin("└─ p (2)", tree(SuperFeatureSet([s₁, s₂])))
+    @test occursin("├─ p (1)", tree(SuperFeatureSet([s₁, s₃]))) && occursin("└─ p (1)", tree(SuperFeatureSet([s₁, s₃])))
+    @test occursin("(1 → 1 → 2 features)", tree(SuperFeatureSet([s₁, SuperFeature(σ, middle(p, :p))]))) # a parent named like its own
+
+    𝒔 = FeatureSet(SuperFeature[s₁, s₂])
+    𝒔[2] = s₃
+    @test 𝒔(y) == [9, 60]
+    @test 𝒔([y y]) == [9 9; 60 60]
+
+    𝒑 = PairwiseSuperFeatureSet([SuperFeature(Pearson, p), SuperFeature(Covariance, p)])
+    @test 𝒑(y, [2.0, 1.0, 5.0]) ≈ [cor(y, [2, 1, 5]), cov(y, [2, 1, 5])]
+    𝒑[2] = SuperFeature(Covariance, q)
+    @test 𝒑(y, [2.0, 1.0, 5.0]) ≈ [cor(y, [2, 1, 5]), 100cov(y, [2, 1, 5])]
+    𝒑 = PairwiseSuperFeatureSet([SuperFeature(Pearson, counted), SuperFeature(Covariance, counted)])
+    calls[] = 0
+    @test 𝒑(y) ≈ [cor(y, y), cov(y, y)]
+    @test calls[] == 1 # both series are the same
+end
+
+@testitem "Sets of only pairwise features" setup = [Setup] begin
+    𝒑, none = FeatureSet([Pearson, Covariance]), 𝒇[1:0]
+    𝒔 = PairwiseSuperFeatureSet(SuperFeature.([Pearson, Covariance]))
+    for 𝒈 in (
+            𝒑 + none, none + 𝒑, SuperFeatureSet(𝒇)[1:0] + 𝒑, 𝒑 ∪ none, reduce(vcat, [𝒑, none]),
+            𝒔 + none, 𝒔 + Pearson, SuperFeature(Pearson) + Covariance, map(SuperFeature, 𝒑),
+            SuperFeatureSet(𝒑), SuperFeatureSet([Pearson, Covariance]),
+        )
+        @test 𝒈(X) == 𝒑(X) # each value is a matrix
+    end
+    @test isempty((none + none)::FeatureSet)
+    𝒎 = SuperFeature(μ) + Pearson
+    @test 𝒎 isa SuperFeatureSet
+    @test 𝒎(x) ≈ [mean(x), 1]
+end
+
+@testitem "Feature types with settings" setup = [Setup] begin
+    struct Scaled <: AbstractFeature
+        method::Function
+        name::Symbol
+        scale::Float64
+    end
+    TimeseriesFeatures.getmethod(𝑓::Scaled) = 𝑓.method
+    TimeseriesFeatures.getname(𝑓::Scaled) = 𝑓.name
+    (𝑓::Scaled)(x::AbstractVector{<:Number}) = 𝑓.scale .* 𝑓.method(x)
+
+    f, g = Scaled(identity, :s, 2.0), Scaled(identity, :s, 3.0) # same name and method
+    𝒇 = SuperFeatureSet([SuperFeature(sum, :a, "", [""], f), SuperFeature(sum, :b, "", [""], g)])
+    @test 𝒇([1.0, 2.0]) == [6, 9]
+    @test length(FeatureSet([f, Scaled(identity, :s, 2.0)])) == 1
+    @test_throws "look different, so refusing to decide" FeatureSet([f, g])
+
+    struct Tagged <: AbstractFeature
+        name::Symbol
+        tags::Vector{String} # a new object in each copy
+    end
+    TimeseriesFeatures.getname(𝑓::Tagged) = 𝑓.name
+    tagged() = Tagged(:t, ["tag"])
+    @test_throws "look different, so refusing to decide" FeatureSet([tagged(), tagged()])
+    TimeseriesFeatures.Features.operation(𝑓::Tagged) = Tagged, Tuple(𝑓.tags)
+    @test length(FeatureSet([tagged(), tagged()])) == 1
+end
+
+@testitem "Joining a set to a vector of features" setup = [Setup] begin
+    f, g = Feature(sum, :a, "first", ["k"]), Feature(prod, :a, "second", ["k"])
+    h = Feature(maximum, :h, "", ["k"])
+    𝒂 = FeatureSet([f, h])
+    @test_throws "two features are named :a" vcat(𝒂, [g])
+    @test_throws "two features are named :a" [𝒂; [g]]
+    @test_throws "two features are named :a" vcat(𝒂, [h], FeatureSet(g))
+    @test_throws "two features are named :a" vcat(𝒂, h, [g]) # a feature and a vector
+    @test_throws "two features are named :a" [𝒂; [h]; g]
+    @test_throws "two features are named :a" 𝒂 ∪ [g]
+    @test 𝒂 ∪ [h] == 𝒂 && 𝒂 ∪ [h] isa FeatureSet
+    @test [𝒂; [f, h]] == [𝒂; h; [f]] == 𝒂
+    @test [𝒂; [f, h]] isa FeatureSet && [𝒂; h; [f]] isa FeatureSet
+    𝒃 = [𝒂; [Feature(minimum, :m, "", ["k"])]; SuperFeatureSet([SuperFeature(sum, :s, "", ["k"], f)])]
+    @test 𝒃 isa SuperFeatureSet
+    @test 𝒃([1.0, 2.0, 3.0]) == [6, 3, 1, 6]
 end
 
 @testitem "Multidimensional arrays" setup = [Setup] begin
@@ -905,6 +1086,11 @@ end
     # * Names carry numeric values, not types, so an equal `fs` or edge of another type aliases
     @test isequal(getsuper(BandPower(0:5:50; fs = 100.0)[1]), getsuper(𝒇[1]))
     @test getnames(BandPower(0.0:5.0:50.0; fs)) == getnames(𝒇)
+    @test 𝒇 ∪ BandPower(0.0:5.0:50.0; fs = 100.0) == 𝒇
+    𝒉 = BandPower(0:5:10; fs, name = Symbol(:BandPower_, 100), psd = x -> DSP.welch_pgram(x, 64; fs))
+    @test getname(getsuper(𝒉[1])) == getname(getsuper(𝒇[1])) # a custom `psd` under the default name
+    @test_throws "two features are named :BandPower_100_0_5" 𝒇 + 𝒉
+    @test parent((𝒇[3:end] + 𝒉)(y)) == [parent(F)[3:end]; parent(𝒉(y))] # each has its own spectrum
 
     # * `name` remains overridable, for distinguishing a custom `psd`
     @test getnames(BandPower(0:5:50; fs, name = :Alt))[1] == :Alt_0_5
