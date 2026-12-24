@@ -352,11 +352,13 @@ end
 @testitem "Printed tree" setup = [Setup] begin
     parent() = Feature(x -> abs.(x), :abs, "", [""]) # identical, but a new object each time
     middle(n) = SuperFeature(Feature(x -> x .+ n, Symbol(:plus, n), "", [""]), parent())
-    𝒈 = SuperFeatureSet([SuperFeature(μ, middle(1)), SuperFeature(σ, middle(2)), SuperFeature(𝒇[:sum], parent())])
-    tree = split(sprint(show, MIME("text/plain"), 𝒈), '\n')
+    printed(𝒈) = split(sprint(show, MIME("text/plain"), 𝒈), '\n')
+    tree = printed(SuperFeatureSet([SuperFeature(𝒇[:sum], parent()), SuperFeature(μ, middle(1)), SuperFeature(σ, middle(2))]))
     @test tree[1:2] == ["SuperFeatureSet (1 → 2 → 3 features)", "└─ abs (3)"]
     @test count(startswith(r"   ├─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 2
     @test count(startswith(r"   └─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 1 # only the last branch
+    abs2 = SuperFeature(Feature(x -> x .^ 2, :abs, "", [""]), parent()) # named like its own parent
+    @test first(printed(SuperFeatureSet(SuperFeature(μ, abs2)))) == "SuperFeatureSet (1 → 1 → 1 features)"
 end
 
 @testitem "Multidimensional arrays" setup = [Setup] begin
