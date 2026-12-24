@@ -331,7 +331,7 @@ end
 
 @testitem "Filter and map" setup = [Setup] begin
     @test getnames(filter(𝑓 -> getname(𝑓) != :std, 𝒇)) == [:mean, :sum, :length]
-    @test filter(𝑓 -> getname(𝑓) == :fast1, fast) isa SuperFeatureSet
+    @test only(filter(𝑓 -> getname(getsuper(𝑓)) == :fast1, fast)::SuperFeatureSet) === fast[1]
     @test isempty(filter(Returns(false), 𝒇)::FeatureSet)
 
     for 𝒈 in (𝒇, fast, FeatureSet([Pearson]), view(𝒇, 2:3))
@@ -342,6 +342,11 @@ end
     @test map(identity, 𝒇[1:1])::FeatureSet == 𝒇[1:1]
     @test map(SuperFeature, 𝒇) isa SuperFeatureSet # another type of feature
     @test map(SuperFeature, 𝒇)(X) == 𝒇(X)
+
+    𝒑 = PairwiseSuperFeatureSet(SuperFeature.([Pearson, Covariance]))
+    @test map(identity, 𝒑)(X) == 𝒑(X) # still pairwise
+    @test isempty(map(identity, 𝒇[1:0])::FeatureSet)
+    @test isempty(map(getname, 𝒇[1:0])::Vector{Symbol})
 end
 
 @testitem "Printed tree" setup = [Setup] begin
