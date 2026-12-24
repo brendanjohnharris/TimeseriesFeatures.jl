@@ -374,6 +374,8 @@ end
     end
     @test getnames(𝒂 + 𝒃 + 𝑓₂) == getnames([𝒂; μ; 𝑓₂]) == [:a, :mean]
     @test getnames(𝒂 + SuperFeature(𝑓₂)) == [:a]
+    named(n) = SuperFeature(Feature(sum, n, "", ["k"]), μ; name = :a)
+    @test length(named(:b) + named(:c)) == 1 # names within a feature do not matter
 
     # * Different functions: an error, however the set is made
     for h in (
@@ -494,7 +496,7 @@ end
     TimeseriesFeatures.getname(𝑓::Tagged) = 𝑓.name
     tagged() = Tagged(:t, ["tag"])
     @test_throws "look different, so refusing to decide" FeatureSet([tagged(), tagged()])
-    TimeseriesFeatures.Features.signature(𝑓::Tagged) = 𝑓.name, Tuple(𝑓.tags)
+    TimeseriesFeatures.Features.operation(𝑓::Tagged) = Tagged, Tuple(𝑓.tags)
     @test length(FeatureSet([tagged(), tagged()])) == 1
 end
 

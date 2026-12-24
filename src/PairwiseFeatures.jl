@@ -4,7 +4,7 @@ using ProgressLogging
 export PairwiseFeature, PairwiseFeatureSet, AbstractPairwiseFeature, SuperPairwiseFeature,
     SuperPairwiseFeatureSet, PairwiseSuperFeatureSet
 import ..Features: AbstractFeature, Feature, getmethod, getname, getkeywords,
-    getdescription, Identity, signature
+    getdescription, Identity, operation
 import ..FeatureSets: AbstractFeatureSet, FeatureSet, getfeatures, getnames, getname
 import ..FeatureArrays: FeatureArray, FeatureVector, _featuredim, LabelledFeatureArray
 import ..SuperFeatures: AbstractSuperFeature, SuperFeature, getsuper, getmethod, getfeature,
@@ -30,7 +30,7 @@ getname(𝑓::PairwiseFeature) = 𝑓.name
 getnames(𝑓::PairwiseFeature) = [𝑓.name]
 getkeywords(𝑓::PairwiseFeature) = 𝑓.keywords
 getdescription(𝑓::PairwiseFeature) = 𝑓.description
-signature(𝑓::PairwiseFeature) = PairwiseFeature, getname(𝑓), getmethod(𝑓)
+operation(𝑓::PairwiseFeature) = PairwiseFeature, getmethod(𝑓)
 
 # * PairwiseFeature calculations
 (𝑓::PairwiseFeature)(x::AbstractVector{<:Number}) = getmethod(𝑓)(x, x)

@@ -2,7 +2,7 @@ module SuperFeatures
 using MoreMaps
 
 import ..Features: AbstractFeature, Feature, getmethod, getname, getkeywords,
-    getdescription, Identity, signature
+    getdescription, Identity, operation, signature
 import ..FeatureSets: AbstractFeatureSet, FeatureSet, getfeatures, getmethods, getnames,
     getdescriptions, getkeywords
 import ..FeatureArrays: FeatureVector, AbstractDimArray, FeatureArray, _featuredim,
@@ -71,7 +71,7 @@ getname(𝑓::SuperFeature) = 𝑓.name
 getnames(𝑓::SuperFeature) = [𝑓.name]
 getkeywords(𝑓::SuperFeature) = 𝑓.keywords
 getdescription(𝑓::SuperFeature) = 𝑓.description
-signature(𝑓::SuperFeature) = getname(𝑓), signature(getfeature(𝑓)), signature(getsuper(𝑓))
+operation(𝑓::SuperFeature) = operation(getfeature(𝑓)), signature(getsuper(𝑓))
 
 const SuperFeatureSet = FeatureSet{<:AbstractSuperFeature}
 

@@ -1,7 +1,7 @@
 module FeatureSets
 import ..Features: AbstractFeature, Feature, getname, getmethod, getkeywords,
     getdescription,
-    formatshort, signature
+    formatshort, operation
 using DimensionalData
 import Base: show, size, getindex, setindex!, similar, eltype, deleteat!, map, convert,
     promote_rule, IndexStyle
@@ -25,7 +25,7 @@ function uniquefeatures(features::AbstractVector{T}) where {T <: AbstractFeature
         if !haskey(firsts, name)
             firsts[name] = 𝑓
             push!(kept, 𝑓)
-        elseif signature(firsts[name]) !== signature(𝑓)
+        elseif operation(firsts[name]) !== operation(𝑓)
             throw(
                 ArgumentError(
                     "two features are named $(repr(name)). Their functions (and parents, if \
