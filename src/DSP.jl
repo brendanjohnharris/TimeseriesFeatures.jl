@@ -95,8 +95,8 @@ Features are looked up by their names, so `name` carries `fs`: two sets differin
 `fs` are named apart and keep their own spectra when combined, while two sets sharing an
 `fs` correctly share one spectrum. Names use numeric values rather than types, so `fs = 1000`
 and `fs = 1000.0` share a spectrum. A custom `psd` is not reflected in the name and so needs
-its own `name`; otherwise joining it to a set with a matching `fs` throws an error for any
-band that is in both.
+its own `name`; otherwise joining it to a set with a matching `fs` and another `psd` throws
+an error for any band that is in both.
 
 # Examples
 ```julia
