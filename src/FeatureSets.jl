@@ -127,8 +127,10 @@ end
 similar(𝒇::AbstractFeatureSet, ::Type{S}, dims::Dims) where {S} = similar(getfeatures(𝒇), S, dims)
 
 function map(f, 𝒇::AbstractFeatureSet) # Base would try to keep the feature type of 𝒇
-    y = map(f, getfeatures(𝒇))
-    return y isa AbstractVector{<:AbstractFeature} ? FeatureSet(y) : y
+    y, T = map(f, getfeatures(𝒇)), eltype(𝒇)
+    isempty(y) && y isa Vector{Any} && return FeatureSet(T[]) # `f` returns features, but gave none
+    y isa AbstractVector{<:AbstractFeature} || return y
+    return FeatureSet(all(𝑔 -> 𝑔 isa T, y) ? Vector{T}(y) : y) # Pairwise sets are evaluated by type
 end
 
 deleteat!(𝒇::AbstractFeatureSet, args...) = deleteat!(𝒇.features, args...)

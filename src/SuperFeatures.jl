@@ -205,8 +205,8 @@ function Base.show(io::IO, m::MIME"text/plain", 𝒇::SuperFeatureSet)
 
     # Count intermediate supers (mids that are different from their root)
     n_mids = sum(
-        sum(signature(mid) !== signature(root) for (mid, _) in children)
-            for (root, children) in tree
+        sum(!_isroot(mid) for (mid, _) in children)
+            for (_, children) in tree
     )
     has_mids = n_mids > 0
 
@@ -252,7 +252,7 @@ function Base.show(io::IO, m::MIME"text/plain", 𝒇::SuperFeatureSet)
             feat_prefix = is_last_child ? "   " : "│  "
 
             # Check if mid is same as root (no intermediate super)
-            if signature(mid) === signature(root)
+            if _isroot(mid)
                 # Direct features under root (level 2 = index 2)
                 n_to_show = min(max_per_leaf, length(features))
                 for (fi, f) in enumerate(features[1:n_to_show])
@@ -365,7 +365,7 @@ function _estimate_lines(tree, max_mids, max_per_leaf)
                 break
             end
 
-            if signature(mid) !== signature(root)
+            if !_isroot(mid)
                 total += 1  # mid line
             end
 
@@ -394,6 +394,8 @@ function _get_root_super(super::AbstractFeature)
     end
     return super
 end
+
+_isroot(super) = _get_root_super(super) === super
 
 # Group features by a super, keeping supers apart if they are computed separately
 function _group_by_super(getter, features)

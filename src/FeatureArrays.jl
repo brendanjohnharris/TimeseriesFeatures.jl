@@ -64,8 +64,9 @@ function Base.stack(A::FeatureArray)
     S = stack(DimArray(A); dims = 1)
     S isa FeatureArray && return S # DimensionalData < 0.30
     S isa DimArray && return FeatureArray(S)
-    inner = size(first(A)) # Unlabelled
-    return FeatureArray(reshape(S, size(A)..., inner...), (dims(A)..., map(_ -> AnonDim(), inner)...))
+    cell = first(A)
+    inner = cell isa AbstractDimArray ? dims(cell) : map(_ -> AnonDim(), size(cell))
+    return FeatureArray(reshape(S, size(A)..., size(cell)...), (dims(A)..., inner...))
 end
 
 function FeatureArray(
@@ -176,7 +177,7 @@ end
 setindex!(A::AbstractFeatureVector, x, 𝑓::FeatureUnion) = setindex!(A, x, fidx(𝑓))
 
 # * In these cases, just indexing features, we can actually be type stable
-function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureVector}
+function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureArray{<:Any, 1, <:Any, <:Vector}}
     return getindex(A, fidx(𝑓))
 end
 

@@ -202,7 +202,13 @@ end
     F[:std, :, 2] .= 0
     @test parent(F)[2, :, :] == [𝒇(XX)[:std, i, j] * (j != 2) for i in 1:3, j in 1:4]
 
+    F = 𝒇(X)
+    for v in (view(F, :, 2), view(F, [:std, :mean], 2)) # names from a view of one time series
+        @test v[[:mean, :std]] == v[𝒇₂] == F[[:mean, :std], 2]
+    end
+
     F = 𝒇(x) # one time series
+    @inferred F[[:sum, :std]]
     @test view(F, :std)[] == F[:std]
     F[[:sum, :std]] .= 0
     @test parent(F) == [mean(x), 0, 0, 1000]
@@ -230,6 +236,11 @@ end
     G = FeatureArray([G[i] .+ j for i in 1:2, j in 1:4], [:range, :ends]) # Several time series
     @test size(stack(G)) == (2, 4, 2)
     @test stack(G)[:ends, 3, :] == G[:ends, 3]
+
+    double = SuperFeatureSet(Feature(x -> 2x, :double, "", [""]))
+    S = stack(double(eachslice(D, dims = 2), Any)) # Labelled values for several time series
+    @test S == reshape(2X', 1, 3, 100)
+    @test dims(S, 3) == dims(D, 1)
 end
 
 @testitem "SuperFeatures" setup = [Setup] begin
@@ -320,7 +331,7 @@ end
 
 @testitem "Filter and map" setup = [Setup] begin
     @test getnames(filter(𝑓 -> getname(𝑓) != :std, 𝒇)) == [:mean, :sum, :length]
-    @test filter(𝑓 -> getname(𝑓) == :fast1, fast) isa SuperFeatureSet
+    @test only(filter(𝑓 -> getname(getsuper(𝑓)) == :fast1, fast)::SuperFeatureSet) === fast[1]
     @test isempty(filter(Returns(false), 𝒇)::FeatureSet)
 
     for 𝒈 in (𝒇, fast, FeatureSet([Pearson]), view(𝒇, 2:3))
@@ -331,16 +342,23 @@ end
     @test map(identity, 𝒇[1:1])::FeatureSet == 𝒇[1:1]
     @test map(SuperFeature, 𝒇) isa SuperFeatureSet # another type of feature
     @test map(SuperFeature, 𝒇)(X) == 𝒇(X)
+
+    𝒑 = PairwiseSuperFeatureSet(SuperFeature.([Pearson, Covariance]))
+    @test map(identity, 𝒑)(X) == 𝒑(X) # still pairwise
+    @test isempty(map(identity, 𝒇[1:0])::FeatureSet)
+    @test isempty(map(getname, 𝒇[1:0])::Vector{Symbol})
 end
 
 @testitem "Printed tree" setup = [Setup] begin
     parent() = Feature(x -> abs.(x), :abs, "", [""]) # identical, but a new object each time
     middle(n) = SuperFeature(Feature(x -> x .+ n, Symbol(:plus, n), "", [""]), parent())
-    𝒈 = SuperFeatureSet([SuperFeature(μ, middle(1)), SuperFeature(σ, middle(2)), SuperFeature(𝒇[:sum], parent())])
-    tree = split(sprint(show, MIME("text/plain"), 𝒈), '\n')
+    printed(𝒈) = split(sprint(show, MIME("text/plain"), 𝒈), '\n')
+    tree = printed(SuperFeatureSet([SuperFeature(𝒇[:sum], parent()), SuperFeature(μ, middle(1)), SuperFeature(σ, middle(2))]))
     @test tree[1:2] == ["SuperFeatureSet (1 → 2 → 3 features)", "└─ abs (3)"]
     @test count(startswith(r"   ├─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 2
     @test count(startswith(r"   └─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 1 # only the last branch
+    abs2 = SuperFeature(Feature(x -> x .^ 2, :abs, "", [""]), parent()) # named like its own parent
+    @test first(printed(SuperFeatureSet(SuperFeature(μ, abs2)))) == "SuperFeatureSet (1 → 1 → 1 features)"
 end
 
 @testitem "Features with the same name" setup = [Setup] begin
