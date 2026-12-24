@@ -69,9 +69,12 @@ F[:sum, 3]            # :sum value for the third time series
 ## SuperFeatures: sharing preprocessing
 When several features share an expensive preprocessing step — z-scoring, detrending, computing a power spectrum — it is wasteful to repeat that step for every feature. A `SuperFeature` pairs a feature with a `super` feature representing that preprocessing, and a `SuperFeatureSet` collects them. When evaluated, each unique super is computed once per time series and its result is reused across every feature that shares it:
 ```julia
-zᶠ = TimeseriesFeatures.zᶠ                # built-in z-score SuperFeature
-𝑓₁ = SuperFeature(mean, zᶠ; merge = true) # mean of z-scored input
-𝑓₂ = SuperFeature(std,  zᶠ; merge = true) # std of z-scored input
+using Statistics
+μ = Feature(mean, :mean, "Mean", ["distribution"])
+σ = Feature(std, :std, "Standard deviation", ["distribution"])
+zᶠ = TimeseriesFeatures.zᶠ             # built-in z-score Feature
+𝑓₁ = SuperFeature(μ, zᶠ; merge = true) # mean of z-scored input
+𝑓₂ = SuperFeature(σ, zᶠ; merge = true) # std of z-scored input
 𝒈  = SuperFeatureSet([𝑓₁, 𝑓₂])
 𝒈(𝐱)  # z-score is computed once, then reused for both features
 ```
@@ -95,12 +98,12 @@ using MoreMaps
 F = 𝒇(X)                                            # default: sequential, no progress
 F = 𝒇(X; chart = Chart(Threaded(), ProgressLogger())) # multithreaded with ProgressLogging.jl output
 ```
-Available backends include `Sequential()`, `Threaded()`, `Distributed()`, and `Daggermap()`; available progress loggers include `NoProgress()`, `LogLogger(n)`, `ProgressLogger()`, and `TermLogger()`. For example, to run distributed across worker processes with `@info`-style updates every 10 items:
+Available backends include `Sequential()`, `Threaded()`, `Pmap()`, and `Daggermap()` (with Dagger.jl loaded); available progress loggers include `NoProgress()`, `LogLogger(n)`, `ProgressLogger()`, and `TermLogger()` (with Term.jl loaded). For example, to run distributed across worker processes with ten `@info` progress updates:
 ```julia
 using Distributed
 addprocs(4)
 @everywhere using TimeseriesFeatures
-F = 𝒇(X; chart = Chart(Distributed(), LogLogger(10)))
+F = 𝒇(X; chart = Chart(Pmap(), LogLogger(10)))
 ```
 
 <br>

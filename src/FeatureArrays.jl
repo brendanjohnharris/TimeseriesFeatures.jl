@@ -6,7 +6,7 @@ using MoreMaps
 using DimensionalData
 import DimensionalData: dims, refdims, data, name, metadata, rebuild, parent,
     AbstractDimArray, NoName, Categorical, Unordered
-import DimensionalData.Dimensions: AnonDim, format, NoMetadata
+import DimensionalData.Dimensions: AnonDim, format, NoMetadata, dims2indices
 import Base: Array, getindex, setindex!
 
 export AbstractFeatureArray, AbstractFeatureVector, AbstractFeatureMatrix,
@@ -60,7 +60,14 @@ DimensionalData.dimconstructor(::Tuple{<:FeatDim, Vararg}) = FeatureArray
 DimensionalData.dimconstructor(::FeatDim) = FeatureArray
 
 # * Need to overload stack for cases where the inner arrays are DimArrays
-Base.stack(A::FeatureArray) = stack(DimArray(A); dims = 1) |> FeatureArray
+function Base.stack(A::FeatureArray)
+    S = stack(DimArray(A); dims = 1)
+    S isa FeatureArray && return S # DimensionalData < 0.30
+    S isa DimArray && return FeatureArray(S)
+    cell = first(A)
+    inner = cell isa AbstractDimArray ? dims(cell) : map(_ -> AnonDim(), size(cell))
+    return FeatureArray(reshape(S, size(A)..., size(cell)...), (dims(A)..., inner...))
+end
 
 function FeatureArray(
         data::A, dims::Tuple{D, Vararg};
@@ -153,30 +160,29 @@ fidx(𝑓::AbstractFeatureSet) = getnames(𝑓)
 fidx(𝑓::Union{Symbol, Vector{Symbol}}) = At(𝑓)
 FeatureSetUnion = Union{Vector{Symbol}, AbstractFeatureSet}
 FeatureUnion = Union{Symbol, AbstractFeature, FeatureSetUnion}
-getindex(A::AbstractFeatureVector, 𝑓::FeatureUnion) = getindex(A, fidx(𝑓))
+for f in (:getindex, :view, :dotview) # @views calls view, and F[𝑓, i] .= x calls dotview
+    @eval begin
+        Base.$f(A::AbstractFeatureVector, 𝑓::FeatureUnion) = Base.$f(A, fidx(𝑓))
+        Base.$f(A::AbstractFeatureArray, 𝑓::FeatureUnion, i, I...) = Base.$f(A, fidx(𝑓), i, I...)
+        function Base.$f(
+                A::AbstractFeatureArray{T, 2, D}, 𝑓::Symbol, i,
+                I...
+            ) where {T, D <: Tuple{FeatDim, AnonDim}}
+            return Base.$f(parent(A), dims2indices(A, (fidx(𝑓), i, I...))...) # unwrap first: one value has no parent
+        end
+        # * And with features alone, no other dims. Here we assume features are along the first dim.
+        Base.$f(A::AbstractFeatureArray, 𝑓::FeatureUnion) = Base.$f(A, 𝑓, fill(:, ndims(A) - 1)...)
+    end
+end
 setindex!(A::AbstractFeatureVector, x, 𝑓::FeatureUnion) = setindex!(A, x, fidx(𝑓))
 
 # * In these cases, just indexing features, we can actually be type stable
-function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureVector}
+function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureArray{<:Any, 1, <:Any, <:Vector}}
     return getindex(A, fidx(𝑓))
 end
 
-function getindex(A::AbstractFeatureArray, 𝑓::FeatureUnion, i, I...)
-    return getindex(A, fidx(𝑓), i, I...)
-end
-function getindex(
-        A::AbstractFeatureArray{T, 2, D}, 𝑓::Symbol, i,
-        I...
-    ) where {T, D <: Tuple{FeatDim, AnonDim}}
-    return parent(getindex(A, fidx(𝑓), i, I...))
-end
 function setindex!(A::AbstractFeatureArray, x, 𝑓::FeatureUnion, i, I...)
     return setindex!(A, x, fidx(𝑓), i, I...)
-end
-
-# * And with features alone, no other dims. Here we assume features are along the first dim.
-function getindex(A::AbstractFeatureArray, 𝑓::FeatureUnion)
-    return getindex(A, 𝑓, fill(:, ndims(A) - 1)...)
 end
 function setindex!(A::AbstractFeatureArray, x, 𝑓::FeatureUnion)
     return setindex!(A, x, 𝑓, fill(:, ndims(A) - 1)...)

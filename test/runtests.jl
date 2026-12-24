@@ -157,6 +157,92 @@ end
     @test Array(F) == parent(F)
 end
 
+@testitem "Index one time series by feature name" setup = [Setup] begin
+    F = 𝒇(X)
+    P = copy(parent(F))
+    @test F[:std, 3] === F[σ, 3] === P[2, 3]
+    @test F[:std, end] === P[2, 10]
+    F[:std, 3] += 1
+    @test parent(F)[2, 3] === P[2, 3] + 1
+
+    F = 𝒇(Xd) # named time series
+    @test F[:std, 2] === F[σ, 2] === parent(F)[2, 2]
+
+    F = 𝒇(X)
+    @test F[:std] isa Vector
+    for i in (:, 3:3, [3, 1], isodd.(1:10)) # several time series give a plain array
+        @test F[:std, i] isa Vector
+        @test F[:std, i] == P[2, i]
+    end
+
+    cells = [view(X, i:(i + 1), j) for i in 1:2, j in 1:3]
+    F = FeatureArray(cells, [:a, :b])
+    @test F[:b, 2] === cells[2, 2] # as stored, not its parent
+end
+
+@testitem "Views by feature name" setup = [Setup] begin
+    F = 𝒇(X)
+    for 𝑓 in (:std, σ, [:sum, :std], 𝒇₂)
+        @test view(F, 𝑓) == view(F, 𝑓, :) == F[𝑓]
+        @test (@views F[𝑓, 2:3]) == F[𝑓, 2:3]
+    end
+    @test view(F, :std, :) isa SubArray # plain, like F[:std, :]
+    @test view(𝒇(Xd), :std, :) isa DimArray # labelled, like 𝒇(Xd)[:std, :]
+
+    P = copy(parent(F))
+    view(F, :std, 1:2) .= 0
+    F[σ, 3:4] .= 0
+    F[[:sum, :std], 5] .= 0
+    F[:mean] .+= 1
+    P[2, 1:5] .= P[3, 5] = 0
+    P[1, :] .+= 1
+    @test parent(F) == P # nothing else changed
+
+    F = 𝒇(XX) # multidimensional
+    F[:std, :, 2] .= 0
+    @test parent(F)[2, :, :] == [𝒇(XX)[:std, i, j] * (j != 2) for i in 1:3, j in 1:4]
+
+    F = 𝒇(X)
+    for v in (view(F, :, 2), view(F, [:std, :mean], 2)) # names from a view of one time series
+        @test v[[:mean, :std]] == v[𝒇₂] == F[[:mean, :std], 2]
+    end
+
+    F = 𝒇(x) # one time series
+    @inferred F[[:sum, :std]]
+    @test view(F, :std)[] == F[:std]
+    F[[:sum, :std]] .= 0
+    @test parent(F) == [mean(x), 0, 0, 1000]
+end
+
+@testitem "Stack" setup = [Setup] begin
+    X = randn(100, 3)
+    𝒇 = FeatureSet([Pearson, Covariance])
+    F = 𝒇(X) # Each value is a plain matrix
+    S = stack(F)
+    @test S isa FeatureArray
+    @test size(S) == (2, 3, 3)
+    @test S[:Covariance, 1, 2] == F[:Covariance][1, 2]
+    @test all(parent(S[f]) == F[f] for f in getnames(𝒇))
+
+    D = DimArray(X, (Ti(1:100), Dim{:channel}([:a, :b, :c])))
+    S = stack(𝒇(D)) # Each value is a DimArray, which keeps its dimensions
+    @test S isa FeatureArray
+    @test dims(S)[2:3] == (dims(D, 2), dims(D, 2))
+    @test S[:Covariance, 1, 2] == F[:Covariance][1, 2]
+
+    𝒈 = FeatureSet([x -> [minimum(x), maximum(x)], x -> x[[1, end]]], [:range, :ends], ["", ""], [[""], [""]])
+    G = 𝒈(X[:, 1], Vector{Float64}) # Each value is a vector
+    @test stack(G)[:ends, 2] == X[end, 1]
+    G = FeatureArray([G[i] .+ j for i in 1:2, j in 1:4], [:range, :ends]) # Several time series
+    @test size(stack(G)) == (2, 4, 2)
+    @test stack(G)[:ends, 3, :] == G[:ends, 3]
+
+    double = SuperFeatureSet(Feature(x -> 2x, :double, "", [""]))
+    S = stack(double(eachslice(D, dims = 2), Any)) # Labelled values for several time series
+    @test S == reshape(2X', 1, 3, 100)
+    @test dims(S, 3) == dims(D, 1)
+end
+
 @testitem "SuperFeatures" setup = [Setup] begin
     mu = @inferred SuperFeature(μ)
     @inferred SuperFeature(μ, σ)
@@ -241,6 +327,38 @@ end
     @test occursin("sum", s)
     @test_nowarn show(𝒇₁)
     @test_nowarn display(𝒇₁)
+end
+
+@testitem "Filter and map" setup = [Setup] begin
+    @test getnames(filter(𝑓 -> getname(𝑓) != :std, 𝒇)) == [:mean, :sum, :length]
+    @test only(filter(𝑓 -> getname(getsuper(𝑓)) == :fast1, fast)::SuperFeatureSet) === fast[1]
+    @test isempty(filter(Returns(false), 𝒇)::FeatureSet)
+
+    for 𝒈 in (𝒇, fast, FeatureSet([Pearson]), view(𝒇, 2:3))
+        @test map(getname, 𝒈)::Vector{Symbol} == getname.(𝒈)
+        @test map(getname, Chart(), 𝒈)::Vector{Symbol} == getname.(𝒈)
+    end
+    @test map(identity, 𝒇)::FeatureSet == 𝒇
+    @test map(identity, 𝒇[1:1])::FeatureSet == 𝒇[1:1]
+    @test map(SuperFeature, 𝒇) isa SuperFeatureSet # another type of feature
+    @test map(SuperFeature, 𝒇)(X) == 𝒇(X)
+
+    𝒑 = PairwiseSuperFeatureSet(SuperFeature.([Pearson, Covariance]))
+    @test map(identity, 𝒑)(X) == 𝒑(X) # still pairwise
+    @test isempty(map(identity, 𝒇[1:0])::FeatureSet)
+    @test isempty(map(getname, 𝒇[1:0])::Vector{Symbol})
+end
+
+@testitem "Printed tree" setup = [Setup] begin
+    parent() = Feature(x -> abs.(x), :abs, "", [""]) # identical, but a new object each time
+    middle(n) = SuperFeature(Feature(x -> x .+ n, Symbol(:plus, n), "", [""]), parent())
+    printed(𝒈) = split(sprint(show, MIME("text/plain"), 𝒈), '\n')
+    tree = printed(SuperFeatureSet([SuperFeature(𝒇[:sum], parent()), SuperFeature(μ, middle(1)), SuperFeature(σ, middle(2))]))
+    @test tree[1:2] == ["SuperFeatureSet (1 → 2 → 3 features)", "└─ abs (3)"]
+    @test count(startswith(r"   ├─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 2
+    @test count(startswith(r"   └─ (plus1 \(1\)|plus2 \(1\)|sum)$"), tree) == 1 # only the last branch
+    abs2 = SuperFeature(Feature(x -> x .^ 2, :abs, "", [""]), parent()) # named like its own parent
+    @test first(printed(SuperFeatureSet(SuperFeature(μ, abs2)))) == "SuperFeatureSet (1 → 1 → 1 features)"
 end
 
 @testitem "Multidimensional arrays" setup = [Setup] begin
@@ -707,6 +825,19 @@ end
         @inferred fast(xx)
         @inferred fast(XX)
     end
+end
+
+@testitem "Optional arguments" setup = [Setup] begin
+    f = @inferred Feature(mean)
+    @test (getmethod(f), getname(f), getdescription(f), getkeywords(f)) == (mean, :mean, "", [""])
+    @test getname(Feature(mean, :average)) == :average
+    @test getdescription(Feature(mean, :average, "∑x/n")) == "∑x/n"
+    @test Feature(μ) === μ # features are functions too
+
+    @test FeatureSet([sum, length])([1, 2, 4]) == [7, 3]
+    @test getnames(FeatureSet([sum, length], [:a, :b])) == [:a, :b]
+    @test getdescriptions(FeatureSet([sum, length], [:a, :b], ["∑x¹", "∑x⁰"])) == ["∑x¹", "∑x⁰"]
+    @test getnames(FeatureSet(sum)) == [:sum]
 end
 
 @testitem "Keyword constructors" setup = [Setup] begin
