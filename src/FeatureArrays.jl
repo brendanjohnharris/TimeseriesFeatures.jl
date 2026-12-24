@@ -176,7 +176,7 @@ end
 setindex!(A::AbstractFeatureVector, x, 𝑓::FeatureUnion) = setindex!(A, x, fidx(𝑓))
 
 # * In these cases, just indexing features, we can actually be type stable
-function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureVector}
+function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureArray{<:Any, 1, <:Any, <:Vector}}
     return getindex(A, fidx(𝑓))
 end
 

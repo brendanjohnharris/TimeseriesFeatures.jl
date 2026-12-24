@@ -202,7 +202,13 @@ end
     F[:std, :, 2] .= 0
     @test parent(F)[2, :, :] == [𝒇(XX)[:std, i, j] * (j != 2) for i in 1:3, j in 1:4]
 
+    F = 𝒇(X)
+    for v in (view(F, :, 2), view(F, [:std, :mean], 2)) # names from a view of one time series
+        @test v[[:mean, :std]] == v[𝒇₂] == F[[:mean, :std], 2]
+    end
+
     F = 𝒇(x) # one time series
+    @inferred F[[:sum, :std]]
     @test view(F, :std)[] == F[:std]
     F[[:sum, :std]] .= 0
     @test parent(F) == [mean(x), 0, 0, 1000]
