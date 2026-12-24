@@ -455,6 +455,10 @@ end
     @test calls[] == 1 # at two levels
     @test 𝒅([y y]) == [9 9; 18 18]
     @test calls[] == 3 # once more for each time series
+    calls[] = 0
+    copies = [Feature(getmethod(counted), :p, "", ["k"]) for _ in 1:2]
+    @test SuperFeatureSet(SuperFeature.([sum, prod], [:a, :b], "", [["k"]], copies))(y) == [9, 24]
+    @test calls[] == 1 # built separately
 
     # * The tree separates parents that are computed separately
     tree(𝒇) = sprint(show, MIME("text/plain"), 𝒇)
@@ -471,6 +475,10 @@ end
     @test 𝒑(y, [2.0, 1.0, 5.0]) ≈ [cor(y, [2, 1, 5]), cov(y, [2, 1, 5])]
     𝒑[2] = SuperFeature(Covariance, q)
     @test 𝒑(y, [2.0, 1.0, 5.0]) ≈ [cor(y, [2, 1, 5]), 100cov(y, [2, 1, 5])]
+    𝒑 = PairwiseSuperFeatureSet([SuperFeature(Pearson, counted), SuperFeature(Covariance, counted)])
+    calls[] = 0
+    @test 𝒑(y) ≈ [cor(y, y), cov(y, y)]
+    @test calls[] == 1 # both series are the same
 end
 
 @testitem "Sets of only pairwise features" setup = [Setup] begin

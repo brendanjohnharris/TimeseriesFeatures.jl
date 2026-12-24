@@ -137,7 +137,8 @@ function (𝒇::SuperPairwiseFeatureSet)(
         y::AbstractVector{<:T},
         return_type::Type = Float64
     ) where {T <: Number}
-    xs, ys = IdDict{Any, Any}(), IdDict{Any, Any}()
+    xs = IdDict{Any, Any}()
+    ys = x === y ? xs : IdDict{Any, Any}()
     F = map(getfeatures(𝒇)) do 𝑓
         super = getsuper(𝑓)
         return (getmethod ∘ getfeature)(𝑓)(supervalue(super, x, xs), supervalue(super, y, ys))

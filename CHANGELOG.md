@@ -21,7 +21,8 @@
 - `Feature(mean)` and `FeatureSet([sum, length])` threw a `MethodError`, although the name, description, and keywords are documented as optional.
 - The printed tree of a `SuperFeatureSet` had an extra level when a parent was built separately for each feature, and drew a branch as the last when another followed.
 - Two parents with the same name but different functions are each computed when put in one `SuperFeatureSet`. Previously, the features of both were computed from the first parent.
-- A parent used at several levels of a `SuperFeatureSet` is computed once per time series. Previously, it was computed once for each level.
+- A parent shared by features and by other parents of a `SuperFeatureSet` is computed once per time series. Previously, it was computed once for each level.
+- A `SuperPairwiseFeatureSet` computes each parent once, not twice, when a time series is compared with itself.
 - A `SuperFeatureSet` made from only pairwise features compares every pair of time series, as a `FeatureSet` does. Previously, evaluating the set threw a `MethodError` unless it was made with `PairwiseSuperFeatureSet`.
 - `𝒇 ∪ [f, g]` returns a `FeatureSet`. Previously, it returned a plain vector.
 - A `SuperFeatureSet` can mix pairwise features with others, as a `FeatureSet` can. Previously, joining them or evaluating the set threw a `MethodError`.
