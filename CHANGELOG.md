@@ -1,23 +1,24 @@
 # Changelog
 
-## Unreleased
+## `0.7.3`
 
 ### Added
-- Views and in-place broadcasts by feature name: `view(F, :sum, :)`, `@views F[:sum, 1:3]`, and `F[:sum, :] .= 0`.
+- Feature names in views and in-place broadcasts: `view(F, :sum, :)`, `@views F[:sum, 1:3]`, and `F[:sum, :] .= 0`.
 
 ### Changed
-- DimensionalData compat → v0.26 to v0.30. The package does not load with versions before v0.26, which the previous compat allowed.
-- `RAD`'s centering flag is renamed `doAbs` → `doCentre`, matching the RAD package, hctsa (`CR_RAD`) and pyhctsa (`do_centre`). It is positional, so calls are unaffected; the docstring now says that the series is centred such that it has zero median (previously "at 0").
+- `RAD`'s centering flag is renamed from `doAbs` to `doCentre`. The flag is positional, so calls are unaffected.
 
 ### Fixed
-- `F[:sum, 3]` (one feature by name, one time series by number) threw a `MethodError` for features computed from a plain matrix or a vector of time series.
-- The same indexing unwrapped values that are themselves arrays, returning the parent of a view, a transpose, or a `DimArray` instead of the stored value.
-- `stack(𝒇(X))` threw a `MethodError` for pairwise features of a plain matrix and, before DimensionalData v0.30, of a `DimArray`.
-- Reading several features by name from a view of one time series, such as `view(F, :, 1)[[:sum, :length]]`, threw a `MethodError`.
-- The README examples for a shared z-score and for worker processes threw a `MethodError`.
-- `filter(f, 𝒇)`, `map(getname, 𝒇)`, and `map(SuperFeature, 𝒇)` threw errors for a feature set `𝒇`. They now return a `FeatureSet`, a `Vector{Symbol}`, and a `SuperFeatureSet`.
+- `F[:sum, 3]` (one feature by name, one time series by number) threw a `MethodError` for features of a plain matrix or a vector of time series. If the stored value was a view or another wrapped array, its parent array was returned instead.
+- `view(F, :, 1)[[:sum, :length]]` (several features by name, from a view of one time series) threw a `MethodError`.
+- `stack(𝒇(X))` threw a `MethodError` for pairwise features of a plain matrix and, before DimensionalData 0.30, of a `DimArray`.
+- `filter(f, 𝒇)`, `map(getname, 𝒇)`, and `map(SuperFeature, 𝒇)` threw a `MethodError`. They now return a `FeatureSet`, a `Vector{Symbol}`, and a `SuperFeatureSet`.
 - `Feature(mean)` and `FeatureSet([sum, length])` threw a `MethodError`, although the name, description, and keywords are documented as optional.
-- The printed tree of a `SuperFeatureSet` had an extra level when a parent was built separately for each feature, and drew a branch as the last when another followed.
+- The printed tree of a `SuperFeatureSet` could show an extra level for identical parents built separately, and drew some branches as the last when another followed.
+- The README examples for a shared z-score and for worker processes threw a `MethodError`.
+
+### Compat
+- DimensionalData 0.26 to 0.30.
 
 ## `0.7.2`
 
