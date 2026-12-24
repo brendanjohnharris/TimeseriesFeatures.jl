@@ -1,19 +1,19 @@
 # Changelog
 
-## Unreleased
+## `0.8.0`
 
 ### Changed
-- **Breaking**: features with the same name in a new or joined `FeatureSet` have their functions compared, along with any parents. The first is kept if they are identical; otherwise an `ArgumentError` is thrown. Previously, the constructors and `+` kept both features, and `∪` kept the first without comparing.
+- **Breaking**: when two features in a new or joined (`+` or `∪`) `FeatureSet` share a name, their functions are compared, along with any parents. The first feature is kept if they are identical; otherwise an `ArgumentError` is thrown, and one of the features needs another name. An anonymous function written twice counts as two different functions. Previously, the constructors and `+` kept both features, and `∪` kept the first without comparing.
+- Features of a custom type are compared with `===`, unless the type defines `TimeseriesFeatures.Features.operation` (see the `AbstractFeature` docstring).
+- `𝒇 ∪ [f, g]` returns a `FeatureSet` instead of a plain vector.
 - `FeatureSet(features)` copies the vector `features`, so changing the vector later does not change the set.
 
 ### Fixed
-- Two parents with the same name but different functions are each computed when put in one `SuperFeatureSet`. Previously, the features of both were computed from the first parent.
-- A parent shared by features and by other parents of a `SuperFeatureSet` is computed once per time series. Previously, it was computed once for each level.
+- Two different parents with the same name are each computed when used in one `SuperFeatureSet`. Previously, the features of both were computed from the first parent, giving wrong values for the second.
+- A `SuperFeatureSet` can contain pairwise features, as a `FeatureSet` can. Previously, evaluating the set threw a `MethodError` unless it was made with `PairwiseSuperFeatureSet`.
+- A parent used by features and by other parents of a `SuperFeatureSet` is computed once per time series, not once for each level.
 - A `SuperPairwiseFeatureSet` computes each parent once, not twice, when a time series is compared with itself.
-- A `SuperFeatureSet` made from only pairwise features compares every pair of time series, as a `FeatureSet` does. Previously, evaluating the set threw a `MethodError` unless it was made with `PairwiseSuperFeatureSet`.
-- `𝒇 ∪ [f, g]` returns a `FeatureSet`. Previously, it returned a plain vector.
-- A `SuperFeatureSet` can mix pairwise features with others, as a `FeatureSet` can. Previously, joining them or evaluating the set threw a `MethodError`.
-- `+` took seconds to add a feature to a set of thousands.
+- Adding a feature to a set of thousands with `+` could take seconds.
 
 ## `0.7.3`
 
