@@ -787,6 +787,7 @@ end
     using StatsBase
     import TimeseriesFeatures: firstcrossing, firstcrossingacf
     @test isnothing(firstcrossing([0.9, 0.8, 0.7], 0))
+    @test isnothing(firstcrossing(Float64[], 0))
     @test firstcrossing([1.0, -1.0], 0) == 1.5
     @test firstcrossing(UInt8[200, 100], UInt8(150)) == 1.5
     @test isnothing(firstcrossingacf([1.0]))

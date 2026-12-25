@@ -42,6 +42,7 @@ export Partial_AC
 Interpolate the first crossing of `threshold`, or return `nothing` if there is none.
 """
 function firstcrossing(r, threshold = 0)
+    isempty(r) && return nothing
     first(r) == threshold && return 1
     idx = first(r) < threshold ? findfirst(r .> threshold) : findfirst(r .< threshold)
     isnothing(idx) && return nothing

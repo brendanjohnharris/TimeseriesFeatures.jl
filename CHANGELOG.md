@@ -5,7 +5,7 @@
 ### Fixed
 - `firstcrossingacf` gave a wrong lag when the crossing fell just before lag 1, 101, 201, and so on. For an AR(1) process with coefficient 0.1 and a threshold of 0.5, it gave 5.2 instead of 0.55. `RAD(x, :τ)` and `timescale` (from TimeseriesTools) use this lag, so their results can change too.
 - `firstcrossingacf` returned `nothing` when the crossing fell after the last full block of 100 lags, or when the autocorrelation at lag 1 is exactly 0. For a series that is anticorrelated at lag 1, it returned a lag for a threshold that is never reached; it now returns `nothing`.
-- `firstcrossing` threw an `ArgumentError` when the values never cross the threshold; it now returns `nothing`.
+- `firstcrossing` threw an `ArgumentError` when the values never cross the threshold, and a `BoundsError` for an empty vector; it now returns `nothing`.
 - `firstcrossing` gave a wrong position when the difference between two samples did not fit their integer type. For `UInt8[200, 100]` at 150 it gave 0.679 instead of 1.5.
 - `RAD(x, :τ)` and `timescale(x)` threw a `MethodError` when the autocorrelation never crossed the threshold, as for a constant series. They now return `NaN`.
 - With fewer than two samples, `firstcrossingacf` now returns `nothing` and `RAD` and `timescale` return `NaN`.
