@@ -37,38 +37,25 @@ Partial_AC = SuperFeatureSet(
 export Partial_AC
 
 function firstcrossing(r, threshold = 0)
-    if first(r) < threshold
-        idx = findfirst(r .> threshold)
-    elseif first(r) > threshold
-        idx = findfirst(r .< threshold)
-    elseif first(r) == threshold
-        return 1
-    elseif all(r) .> threshold || all(r) .< threshold
-        return nothing
-    end
+    first(r) == threshold && return 1
+    idx = first(r) < threshold ? findfirst(r .> threshold) : findfirst(r .< threshold)
+    isnothing(idx) && return nothing
     b = r[idx]
     a = r[idx - 1]
     return idx - 1 + (threshold - a) / (b - a)
 end
 
-function firstcrossingacf(x, threshold = 0)
-    lagchunks = min(100, length(x) - 1)
-    lags = 1:lagchunks
-    i = 1
-    r1 = sign(maybe_autocor(x, [1]; demean = true) |> first) # If the time series is anticorrelated with itself, we look for the first upward crossing over the threshold
-    threshold = threshold * r1
-    while i * lagchunks < length(x)
-        r = maybe_autocor(x, lags; demean = true) .* r1
-        lastr = r[end]
-        if any(r .< threshold)
-            idx = findfirst(r .< threshold)
-            b = r[idx]
-            a = idx == 1 ? lastr : r[idx - 1]
-            idx += (i - 1) * lagchunks
-            return idx - 1 + (threshold - a) / (b - a)
-        else
-            lags = lags .+ lagchunks
-            i += 1
+function firstcrossingacf(x::AbstractVector, threshold = 0)
+    n = length(x) - 1 # The largest lag
+    r1 = first(maybe_autocor(x, [1]; demean = true))
+    s = r1 < 0 ? -1 : 1 # If the time series is anticorrelated with itself, we look for the first upward crossing over the threshold
+    threshold = threshold * s
+    a = s * one(r1) # The autocorrelation at lag 0
+    for start in 1:100:n
+        lags = start:min(start + 99, n)
+        for (lag, b) in zip(lags, maybe_autocor(x, lags; demean = true) .* s)
+            a ≥ threshold > b && return lag - 1 + (threshold - a) / (b - a)
+            a = b
         end
     end
     return

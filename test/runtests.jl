@@ -783,6 +783,27 @@ end
     @time Partial_AC(X)
 end
 
+@testitem "Threshold crossings" begin
+    using StatsBase
+    import TimeseriesFeatures: firstcrossing, firstcrossingacf
+    @test isnothing(firstcrossing([0.9, 0.8, 0.7], 0))
+    @test firstcrossing([1.0, -1.0], 0) == 1.5
+
+    crossing(r, c) = (k = findfirst(<(c), r); k - 2 + (c - r[k - 1]) / (r[k] - r[k - 1])) # r[1] is lag 0
+    x = cos.(2π .* (1:20000) ./ 402)
+    @test 100 < crossing(autocor(x, 0:200), 0) < 101 # so it falls on the first lag of the second block
+    @test firstcrossingacf(x) ≈ crossing(autocor(x, 0:200), 0)
+    z = randn(5001)
+    y = z[2:end] .+ 0.3 .* z[1:(end - 1)] # crosses 0.5 before lag 1
+    @test firstcrossingacf(y, 0.5) ≈ crossing(autocor(y, 0:3), 0.5)
+    ramp = 1.0:150.0
+    @test firstcrossingacf(ramp, -0.408) ≈ crossing(autocor(ramp, 0:149), -0.408) # beyond the last full block
+    @test firstcrossingacf([1, 0, -1], 0.5) == 0.5 # uncorrelated at lag 1
+    @test isnothing(firstcrossingacf([1, -1, 1, -1], -0.9)) # the lowest autocorrelation is -0.75
+    @test firstcrossingacf(Float32[1, 2, 3, 4, 5], 0.5f0) isa Float32
+    @test_throws MethodError firstcrossingacf([ramp ramp])
+end
+
 @testitem "RAD" setup = [Setup] begin
     x = sin.(0.01:0.01:10)
     r = autocor(x, 1:(length(x) - 1))
