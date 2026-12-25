@@ -4,8 +4,8 @@ import TimeseriesFeatures: firstcrossingacf
 import TimeseriesTools: timescale, UnivariateRegular
 
 function timescale(x::UnivariateRegular, ::Val{:ac_crossing}; threshold = 0)
-    τ = firstcrossingacf(parent(x), threshold)
-    return τ * step(x)
+    τ = something(firstcrossingacf(parent(x), threshold), NaN)
+    return step(x) isa Number ? τ * step(x) : τ / samplingrate(x)
 end
 
 end

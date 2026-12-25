@@ -787,7 +787,11 @@ end
     using StatsBase
     import TimeseriesFeatures: firstcrossing, firstcrossingacf
     @test isnothing(firstcrossing([0.9, 0.8, 0.7], 0))
+    @test isnothing(firstcrossing(Float64[], 0))
     @test firstcrossing([1.0, -1.0], 0) == 1.5
+    @test firstcrossing(UInt8[200, 100], UInt8(150)) == 1.5
+    @test isnothing(firstcrossingacf([1.0]))
+    @test isnan(RAD(Float64[], :τ))
 
     crossing(r, c) = (k = findfirst(<(c), r); k - 2 + (c - r[k - 1]) / (r[k] - r[k - 1])) # r[1] is lag 0
     x = cos.(2π .* (1:20000) ./ 402)
@@ -810,6 +814,7 @@ end
     τ = TimeseriesFeatures.firstcrossingacf(x)
     @test 161 < τ < 163
     @test_nowarn CR_RAD(x)
+    @test isnan(RAD(ones(100), :τ)) # the autocorrelation never crosses zero
 end
 
 @testitem "PairwiseFeatures" setup = [Setup] begin
@@ -980,6 +985,12 @@ end
     τ = TimeseriesTools.timescale(x) # This is 1/4 the period; i.e. the time shift it requires to become anti-phase
     y = TimeseriesTools.TimeseriesBase.Operators.ℬ(x, Int(τ ÷ step(x)))
     @test cor(x, y) ≈ 0 atol = 0.05
+    @test isnan(TimeseriesTools.timescale(Timeseries(ones(100), 1:100))) # no crossing
+    using DimensionalData.Dates
+    y = Timeseries([1.0, 2, 3, 2, 1], Date(2020):Day(1):Date(2020, 1, 5))
+    if VERSION ≥ v"1.11" # Julia 1.10 installs TimeseriesBase 0.2, without sampling rates for dates
+        @test TimeseriesTools.timescale(y) * samplingrate(y) ≈ firstcrossingacf(parent(y))
+    end
 end
 
 @testitem "Calculation type stability" setup = [Setup] begin

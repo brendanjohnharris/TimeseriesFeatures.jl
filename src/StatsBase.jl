@@ -36,16 +36,28 @@ Partial_AC = SuperFeatureSet(
 )
 export Partial_AC
 
+"""
+    firstcrossing(r, threshold = 0)
+
+Interpolate the first crossing of `threshold`, or return `nothing` if there is none.
+"""
 function firstcrossing(r, threshold = 0)
+    isempty(r) && return nothing
     first(r) == threshold && return 1
     idx = first(r) < threshold ? findfirst(r .> threshold) : findfirst(r .< threshold)
     isnothing(idx) && return nothing
-    b = r[idx]
-    a = r[idx - 1]
+    a, b = float(r[idx - 1]), float(r[idx]) # Small or unsigned integers would wrap around
     return idx - 1 + (threshold - a) / (b - a)
 end
 
+"""
+    firstcrossingacf(x, threshold = 0)
+
+Return the first downward autocorrelation crossing in samples, or the first upward
+crossing if lag one is negative. Return `nothing` for fewer than two samples or no crossing.
+"""
 function firstcrossingacf(x::AbstractVector, threshold = 0)
+    length(x) < 2 && return nothing
     n = length(x) - 1 # The largest lag
     r1 = first(maybe_autocor(x, [1]; demean = true))
     s = r1 < 0 ? -1 : 1 # If the time series is anticorrelated with itself, we look for the first upward crossing over the threshold
@@ -74,16 +86,19 @@ Inputs:
     τ:      The embedding and differencing delay in units of the timestep (integer), or :τ
 
 Outputs:
-    f:      The RAD feature value
+    f:      The RAD feature value, or `NaN` for fewer than two samples or no crossing with `τ = :τ`.
 """
 function RAD(z, τ = 1, doCentre = true)
+    length(z) < 2 && return NaN
     if doCentre
         z = z .- maybe_median(z)
         z = abs.(z)
     end
     if τ === :τ
         # Make τ the first zero crossing of the autocorrelation function
-        τ = round(Int, firstcrossingacf(z, 0))
+        τ = firstcrossingacf(z, 0)
+        isnothing(τ) && return NaN
+        τ = round(Int, τ)
     elseif !isinteger(τ)
         error("τ must be an integer or :τ")
     end
