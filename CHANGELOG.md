@@ -1,5 +1,12 @@
 # Changelog
 
+## `0.8.1`
+
+### Fixed
+- `firstcrossingacf` gave a wrong lag when the crossing fell just before lag 1, 101, 201, and so on. For an AR(1) process with coefficient 0.1 and a threshold of 0.5, it gave 5.2 instead of 0.55. `RAD(x, :τ)` and `timescale` (from TimeseriesTools) use this lag, so their results can change too.
+- `firstcrossingacf` returned `nothing` when the crossing fell after the last full block of 100 lags, or when the autocorrelation at lag 1 is exactly 0. For a series that is anticorrelated at lag 1, it returned a lag for a threshold that is never reached; it now returns `nothing`.
+- `firstcrossing` threw an `ArgumentError` when the values never cross the threshold; it now returns `nothing`.
+
 ## `0.8.0`
 
 ### Changed
