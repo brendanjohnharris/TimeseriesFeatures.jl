@@ -9,7 +9,7 @@
 - `firstcrossing` gave a wrong position when the difference between two samples did not fit their integer type. For `UInt8[200, 100]` at 150 it gave 0.679 instead of 1.5.
 - `RAD(x, :τ)` and `timescale(x)` threw a `MethodError` when the autocorrelation never crossed the threshold, as for a constant series. They now return `NaN`.
 - With fewer than two samples, `firstcrossingacf` now returns `nothing` and `RAD` and `timescale` return `NaN`.
-- `timescale` threw for a fractional lag on a `Dates` axis. For a fixed step it now gives the time in seconds.
+- `timescale` threw for a fractional lag on a `Dates` axis. With TimeseriesBase 0.3 it now gives the time in seconds for a fixed step.
 
 ## `0.8.0`
 

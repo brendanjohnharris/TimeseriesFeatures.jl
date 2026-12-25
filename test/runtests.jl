@@ -986,9 +986,10 @@ end
     @test cor(x, y) ≈ 0 atol = 0.05
     @test isnan(TimeseriesTools.timescale(Timeseries(ones(100), 1:100))) # no crossing
     using DimensionalData.Dates
-    t = Date(2020):Day(1):Date(2020, 1, 5)
-    y = Timeseries([1.0, 2, 3, 2, 1], t)
-    @test TimeseriesTools.timescale(y) * samplingrate(y) ≈ firstcrossingacf(parent(y))
+    y = Timeseries([1.0, 2, 3, 2, 1], Date(2020):Day(1):Date(2020, 1, 5))
+    if VERSION ≥ v"1.11" # Julia 1.10 installs TimeseriesBase 0.2, without sampling rates for dates
+        @test TimeseriesTools.timescale(y) * samplingrate(y) ≈ firstcrossingacf(parent(y))
+    end
 end
 
 @testitem "Calculation type stability" setup = [Setup] begin
