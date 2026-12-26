@@ -1,7 +1,6 @@
 # TimeseriesFeatures.jl
 
-[![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://brendanjohnharris.github.io/TimeseriesFeatures.jl/stable/)
-[![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://brendanjohnharris.github.io/TimeseriesFeatures.jl/dev/)
+[![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://brendanjohnharris.github.io/TimeseriesDocs.jl/dev/TimeseriesTools/analysis/featuresets)
 [![Build Status](https://github.com/brendanjohnharris/TimeseriesFeatures.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/brendanjohnharris/TimeseriesFeatures.jl/actions/workflows/CI.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/brendanjohnharris/TimeseriesFeatures.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/brendanjohnharris/TimeseriesFeatures.jl)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.10039292.svg)](https://doi.org/10.5281/zenodo.10039292)
@@ -11,7 +10,9 @@ A Julia package providing the core types for representing, composing, and evalua
 
 The package also defines `SuperFeature`s for features that share a common preprocessing step (e.g. z-scoring) so that the shared computation is performed once per time series. All feature-set evaluations are dispatched through [MoreMaps.jl](https://github.com/brendanjohnharris/MoreMaps.jl), which provides configurable backends for sequential, threaded, distributed, and Dagger-based execution, as well as progress logging.
 
-Below we provide a getting-started guide. For complete API details see the [package documentation](https://brendanjohnharris.github.io/TimeseriesFeatures.jl/stable/).
+Feature sets work directly on [TimeseriesTools.jl](https://github.com/brendanjohnharris/TimeseriesTools.jl) arrays, as shown in the [classification example](https://brendanjohnharris.github.io/TimeseriesDocs.jl/dev/TimeseriesTools/analysis/features).
+
+Below we provide a getting-started guide. See also [Building feature sets](https://brendanjohnharris.github.io/TimeseriesDocs.jl/dev/TimeseriesTools/analysis/featuresets) and the [TimeseriesFeatures.jl docstrings](https://brendanjohnharris.github.io/TimeseriesFeatures.jl/dev/).
 
 <br>
 
@@ -86,7 +87,7 @@ A `PairwiseFeature` represents a measure defined between two time series, such a
 Pearson(𝐱, randn(1000))        # scalar Pearson correlation
 Pearson(X)                     # 10×10 matrix of pairwise Pearson correlations
 ```
-Bundle pairwise features into a `PairwiseFeatureSet` to evaluate several together. A `SuperPairwiseFeature` lets pairwise measures share preprocessing in the same way as univariate `SuperFeature`s.
+Use `FeatureSet([Pearson, Covariance])` to evaluate both measures together. `SuperFeature(Covariance, zᶠ)` computes the covariance after z-scoring both series.
 
 <br>
 
@@ -112,7 +113,7 @@ F = 𝒇(X; chart = Chart(Pmap(), LogLogger(10)))
 
 TimeseriesFeatures.jl loads optional functionality via package extensions when supporting packages are present in the active environment:
 
-- **`StatsBase`** — additional distributional features built on `StatsBase.jl`.
+- **`StatsBase`**: autocorrelation (`AC`), partial autocorrelation (`Partial_AC`), and the rescaled auto-density (`RAD`).
 - **`DSP`** — spectral and filter-based features (loaded automatically when `DSP.jl` is imported).
 - **`Associations`** — information-theoretic measures from `Associations.jl` (loaded automatically when `Associations.jl` is imported).
 - **`TimeseriesTools`** — interoperability with `TimeseriesTools.jl` time-series types.
@@ -121,7 +122,7 @@ TimeseriesFeatures.jl loads optional functionality via package extensions when s
 
 # Related packages
 
-- [HCTSA.jl](https://github.com/brendanjohnharris/HCTSA.jl) — Julia wrapper for the [*pyhctsa*](https://github.com/DynamicsAndNeuralSystems/pyhctsa) feature set.
+- [PyHCTSA.jl](https://github.com/brendanjohnharris/PyHCTSA.jl): Julia wrapper for the [*pyhctsa*](https://github.com/DynamicsAndNeuralSystems/pyhctsa) feature set.
 - [Catch22.jl](https://github.com/brendanjohnharris/Catch22.jl) — the 22 [*catch22*](https://github.com/DynamicsAndNeuralSystems/catch22) features wrapped as a `SuperFeatureSet` over this package.
 - [CatchaMouse16.jl](https://github.com/brendanjohnharris/CatchaMouse16.jl) — the [*catchaMouse16*](https://github.com/DynamicsAndNeuralSystems/catchaMouse16) features for fMRI time-series analysis.
 - [MoreMaps.jl](https://github.com/brendanjohnharris/MoreMaps.jl) — the mapping framework used to dispatch feature evaluation across backends.
