@@ -15,7 +15,11 @@ include("StatsBase.jl")
 include("DSP.jl")
 include("Associations.jl")
 
-z_score(𝐱::AbstractVector) = (𝐱 .- mean(𝐱)) ./ (std(𝐱))
+function z_score(𝐱::AbstractVector)
+    isempty(𝐱) && return 1.0 .* 𝐱
+    μ = mean(x -> 1.0x, 𝐱) # Float32 loses the variation around a large mean
+    return (𝐱 .- μ) ./ std(𝐱; mean = μ)
+end
 const zᶠ = Feature(
     TimeseriesFeatures.z_score, :z_score, "𝐱 → (𝐱 - μ(𝐱))/σ(𝐱)",
     ["normalization"]

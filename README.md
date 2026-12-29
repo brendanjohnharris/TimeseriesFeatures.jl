@@ -79,15 +79,21 @@ zᶠ = TimeseriesFeatures.zᶠ             # built-in z-score Feature
 𝒈  = SuperFeatureSet([𝑓₁, 𝑓₂])
 𝒈(𝐱)  # z-score is computed once, then reused for both features
 ```
-`SuperFeature`s can be nested (a super may itself be a `SuperFeature`); the display tree groups features by their root super for inspection.
+`SuperFeature`s can be nested. The display tree groups features by their root super. Features must not modify their input because other features share the same parent values.
 
 ## PairwiseFeatures
-A `PairwiseFeature` represents a measure defined between two time series, such as a correlation or covariance. The two built-ins are `Pearson` and `Covariance`:
+A `PairwiseFeature` measures a relationship between two time series. For example, `Pearson` gives their correlation.
 ```julia
 Pearson(𝐱, randn(1000))        # scalar Pearson correlation
 Pearson(X)                     # 10×10 matrix of pairwise Pearson correlations
 ```
 Use `FeatureSet([Pearson, Covariance])` to evaluate both measures together. `SuperFeature(Covariance, zᶠ)` computes the covariance after z-scoring both series.
+
+`PPC` and `PLV` compare two phase series in radians. With one series they compare it with itself and give 1. For phase differences, use `TimeseriesFeatures.PPC_difference` and `TimeseriesFeatures.PLV_difference`. Each gives one value per column.
+```julia
+δ = [0.0, π, π / 2]
+TimeseriesFeatures.PPC_difference(δ) # approximately -1/3
+```
 
 <br>
 

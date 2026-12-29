@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `TimeseriesFeatures.PPC_difference` and `TimeseriesFeatures.PLV_difference` measure phase locking from a series of phase differences.
+
+### Changed
+- A joined set or `SuperFeatureSet` without pairwise features has an element type that excludes them, so a pairwise feature cannot be assigned into it.
+
+### Fixed
+- Sets of pairwise features compare all pairs after joining or selecting features, including in sets with a broad element type.
+- Pairwise sets accept `chart`, feature names and numeric return types. A single series is compared with itself and keeps its name, metadata and reference dimensions.
+- `PPC` and `PLV` report when two phase series differ in length.
+- Sets compute all immediate parents before the features and share parent values across levels and pairwise features.
+- Custom subtypes of `AbstractSuperFeature` can share parents using `getsuper` and `getfeature`.
+- Evaluating nested sets takes less time and sends less data to workers.
+- Closures built by the same code can share a name when captured arrays and strings have the same type and contents. A feature and its lift by `SuperFeature` also agree.
+- `FeatureSet` accepts partly filled vectors and custom feature names, and preserves broad element types for replacement.
+- `filter` preserves custom feature set types.
+- `map` preserves repeated features and accepts existing name conflicts.
+- `reduce(vcat, FeatureSet[])` throws an `ArgumentError` for the empty reduction.
+- `stack` checks cell dimensions and lookups and keeps the outer name, metadata and reference dimensions.
+- `z_score` computes in at least `Float64`, including for series with a large mean.
+- `firstcrossing` returns `NaN` for a `NaN` threshold, first value or value immediately before the crossing.
+- `firstcrossing` accepts dates, times and periods again. It is exact for rationals and no longer loses the low digits of large integers.
+- `timescale` gives seconds for fixed date steps even with TimeseriesBase 0.2. For months and years it returns whole periods and rejects fractional lags.
+- `RAD` checks the delay even for short series. `RAD` and `timescale` preserve the result type when returning `NaN`.
+- Type inference improved for constructing sets of super features and selecting several names from a `BitVector` of feature values.
+- `BandPower` shares spectra for numerically equal sampling rates and accepts equal band edges of different types without rounding large integer edges.
+- `BandPower` throws an `ArgumentError` when two bands would have the same name.
+
 ## `0.8.1`
 
 ### Fixed
@@ -21,7 +51,7 @@
 
 ### Fixed
 - Two different parents with the same name are each computed when used in one `SuperFeatureSet`. Previously, the features of both were computed from the first parent, giving wrong values for the second.
-- A `SuperFeatureSet` can contain pairwise features, as a `FeatureSet` can. Previously, evaluating the set threw a `MethodError` unless it was made with `PairwiseSuperFeatureSet`.
+- A `SuperFeatureSet` of pairwise features compares all pairs. Previously, `Pearson` and `Covariance` threw a `MethodError` unless the set was made with `PairwiseSuperFeatureSet`. In a `SuperFeatureSet`, `PPC` and `PLV` treated a single series as phase differences. They now compare the series with itself and give 1.
 - A parent used by features and by other parents of a `SuperFeatureSet` is computed once per time series, not once for each level.
 - A `SuperPairwiseFeatureSet` computes each parent once, not twice, when a time series is compared with itself.
 - Adding a feature to a set of thousands with `+` could take seconds.
