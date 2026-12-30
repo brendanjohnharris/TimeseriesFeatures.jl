@@ -40,14 +40,25 @@ export Partial_AC
     firstcrossing(r, threshold = 0)
 
 Interpolate the first crossing of `threshold`, or return `nothing` if there is none.
+Return `NaN` if the first value, the threshold or the value immediately before
+the crossing is `NaN`. Other `NaN` values are ignored.
 """
 function firstcrossing(r, threshold = 0)
     isempty(r) && return nothing
+    (first(r) != first(r) || threshold != threshold) && return NaN
     first(r) == threshold && return 1
     idx = first(r) < threshold ? findfirst(r .> threshold) : findfirst(r .< threshold)
     isnothing(idx) && return nothing
-    a, b = float(r[idx - 1]), float(r[idx]) # Small or unsigned integers would wrap around
-    return idx - 1 + (threshold - a) / (b - a)
+    a, b = r[idx - 1], r[idx]
+    a != a && return NaN
+    return idx - 1 + _fraction(a, b, threshold)
+end
+
+function _fraction(a, b, c)
+    a isa Number && one(a) isa Integer || return (c - a) / (b - a)
+    T = typeof((one(c) - one(a)) / one(a))
+    a, b = big(1) * a, big(1) * b # Integer differences can wrap around
+    return T((c - a) / (b - a))
 end
 
 """
@@ -89,7 +100,8 @@ Outputs:
     f:      The RAD feature value, or `NaN` for fewer than two samples or no crossing with `τ = :τ`.
 """
 function RAD(z, τ = 1, doCentre = true)
-    length(z) < 2 && return NaN
+    τ === :τ || isinteger(τ) || error("τ must be an integer or :τ")
+    length(z) < 2 && return _nan(eltype(z))
     if doCentre
         z = z .- maybe_median(z)
         z = abs.(z)
@@ -97,10 +109,8 @@ function RAD(z, τ = 1, doCentre = true)
     if τ === :τ
         # Make τ the first zero crossing of the autocorrelation function
         τ = firstcrossingacf(z, 0)
-        isnothing(τ) && return NaN
+        isnothing(τ) && return _nan(eltype(z))
         τ = round(Int, τ)
-    elseif !isinteger(τ)
-        error("τ must be an integer or :τ")
     end
 
     y = @view z[(τ + 1):end]
@@ -117,6 +127,7 @@ function RAD(z, τ = 1, doCentre = true)
 
     return f = sigma_dx * densityDifference
 end
+_nan(::Type{T}) where {T} = isconcretetype(T) ? oftype(float(real(one(T))), NaN) : NaN
 RAD(z::AbstractDimArray, args...; kwargs...) = RAD(parent(z), args...; kwargs...)
 
 CR_RAD = Feature(

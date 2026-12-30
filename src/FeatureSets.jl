@@ -1,7 +1,7 @@
 module FeatureSets
 import ..Features: AbstractFeature, Feature, getname, getmethod, getkeywords,
     getdescription,
-    formatshort, operation
+    formatshort, sameoperation
 using DimensionalData
 import Base: show, size, getindex, setindex!, similar, eltype, deleteat!, map, convert,
     promote_rule, IndexStyle
@@ -11,31 +11,54 @@ export AbstractFeatureSet, FeatureSet,
 
 abstract type AbstractFeatureSet <: AbstractVector{AbstractFeature} end
 
-"""
-    uniquefeatures(features)
+function checkname(a, b)
+    sameoperation(a, b) && return
+    throw(
+        ArgumentError(
+            "two features are named $(repr(getname(a))). Their functions (and parents, if \
+            any) were compared but look different, so refusing to decide which to \
+            keep. Rename one of them."
+        )
+    )
+end
 
-Keep the first of any `features` that share both a name and a function.
-Throws an `ArgumentError` if two features share a name but not a function.
-"""
-function uniquefeatures(features::AbstractVector{T}) where {T <: AbstractFeature}
-    firsts = Dict{Symbol, T}()
-    kept = T[]
-    for 𝑓 in features
-        name = getname(𝑓)
-        if !haskey(firsts, name)
-            firsts[name] = 𝑓
-            push!(kept, 𝑓)
-        elseif operation(firsts[name]) !== operation(𝑓)
-            throw(
-                ArgumentError(
-                    "two features are named $(repr(name)). Their functions (and parents, if \
-                    any) were compared but look different, so refusing to decide which to \
-                    keep. Rename one of them."
-                )
-            )
+function uniquefeatures(features::AbstractVector{F}, ::Type{T} = F) where {F, T}
+    firsts = sizehint!(Dict{Any, Int}(), length(features))
+    kept = Vector{T}(undef, length(features))
+    n = 0
+    for i in eachindex(features)
+        if !isassigned(features, i)
+            n += 1
+            continue
+        end
+        𝑓 = features[i]
+        j = get!(firsts, getname(𝑓), n + 1)
+        if j <= n
+            checkname(kept[j], 𝑓)
+        else
+            n += 1
+            kept[n] = 𝑓
         end
     end
-    return kept
+    return resize!(kept, n)
+end
+
+function checkmap(original, mapped)
+    firsts = Dict{Any, Int}()
+    for i in eachindex(mapped)
+        name = getname(mapped[i])
+        j = get!(firsts, name, i)
+        i == j && continue
+        for k in j:(i - 1)
+            isequal(getname(mapped[k]), name) || continue
+            if isequal(getname(original[k]), name) && isequal(getname(original[i]), name) &&
+                    !sameoperation(original[k], original[i])
+                continue
+            end
+            checkname(mapped[k], mapped[i])
+        end
+    end
+    return
 end
 
 """
@@ -50,7 +73,9 @@ Subsets of a `FeatureSet` `𝒇` can be obtained by indexing with feature names 
 `FeatureSet`s also support simple set operations defined for arrays, such as unions and intersections, as well as convenient syntax for concatenation (`+`) and set differencing (`\\`).
 Note that two features are considered the same (`isequal') if and only if their names are equal.
 
-Features with the same name in a new or joined (`+` or `∪`) set have their functions compared, along with any parents. The first feature is kept if they are identical (`===`); otherwise an `ArgumentError` is thrown. Two different parents may share a name, since each feature is given the value of its own parent.
+Features with the same name in a new or joined (`+` or `∪`) set have their functions compared, along with any parents. The first feature is kept if the functions agree. Otherwise an `ArgumentError` is thrown. Two different parents may share a name, since each feature is given the value of its own parent.
+Closures built by the same code compare captured arrays and strings by type and contents.
+Other mutable state, such as a `Ref` or a dictionary, must be the same object.
 An anonymous function written twice gives two different functions.
 
 # Examples
@@ -125,11 +150,15 @@ function similar(::T, ::Type{<:AbstractFeature}, dims::Dims{1}) where {T <: Abst
 end
 similar(𝒇::AbstractFeatureSet, ::Type{S}, dims::Dims) where {S} = similar(getfeatures(𝒇), S, dims)
 
+Base.filter(f, 𝒇::T) where {T <: AbstractFeatureSet} = T(filter(f, getfeatures(𝒇)))
+Base.filter(f, 𝒇::FeatureSet) = FeatureSet(filter(f, getfeatures(𝒇)); check = false)
+
 function map(f, 𝒇::AbstractFeatureSet) # Base would try to keep the feature type of 𝒇
     y, T = map(f, getfeatures(𝒇)), eltype(𝒇)
     isempty(y) && y isa Vector{Any} && return FeatureSet(T[]) # `f` returns features, but gave none
     y isa AbstractVector{<:AbstractFeature} || return y
-    return FeatureSet(all(𝑔 -> 𝑔 isa T, y) ? Vector{T}(y) : y) # Pairwise sets are evaluated by type
+    f === identity || checkmap(getfeatures(𝒇), y)
+    return FeatureSet(all(𝑔 -> 𝑔 isa T, y) ? convert(Vector{T}, y) : y; check = false)
 end
 
 deleteat!(𝒇::AbstractFeatureSet, args...) = deleteat!(𝒇.features, args...)

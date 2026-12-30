@@ -2,11 +2,9 @@ module SuperFeatures
 using MoreMaps
 
 import ..Features: AbstractFeature, Feature, getmethod, getname, getkeywords,
-    getdescription, Identity, operation, signature
-import ..FeatureSets: AbstractFeatureSet, FeatureSet, getfeatures, getmethods, getnames,
-    getdescriptions, getkeywords
-import ..FeatureArrays: FeatureVector, AbstractDimArray, FeatureArray, _featuredim,
-    LabelledFeatureArray
+    getdescription, Identity, operation, signature, sameoperation
+import ..FeatureSets: AbstractFeatureSet, FeatureSet, getfeatures, getnames
+import ..FeatureArrays: LabelledFeatureArray
 using ..DimensionalData
 import Base: union, intersect, setdiff, convert, promote_rule, promote_eltype, cat, +, \
 using ProgressLogging
@@ -19,6 +17,13 @@ export SuperFeature,
 abstract type AbstractSuperFeature <: AbstractFeature end
 
 ## Univariate features
+"""
+    SuperFeature(feature, super; merge = false)
+
+Apply `feature` to the result of `super`. With `merge = true`, combine their names,
+descriptions and keywords. A set computes each parent once per series, even across
+levels. Features must not modify their input because other features share it.
+"""
 Base.@kwdef struct SuperFeature{F, G} <:
     AbstractSuperFeature where {
         F <: AbstractFeature, G <:
@@ -57,7 +62,7 @@ end
 
 Base.convert(::Type{SuperFeature}, x::Feature) = SuperFeature(x)
 SuperFeature(f::Feature) = SuperFeature(f, Identity)
-SuperFeature(f::SuperFeature) = f
+SuperFeature(f::AbstractSuperFeature) = f
 
 # * Helper functions
 # AbstractSuperFeature interface
@@ -71,12 +76,22 @@ getname(𝑓::SuperFeature) = 𝑓.name
 getnames(𝑓::SuperFeature) = [𝑓.name]
 getkeywords(𝑓::SuperFeature) = 𝑓.keywords
 getdescription(𝑓::SuperFeature) = 𝑓.description
-operation(𝑓::SuperFeature) = operation(getfeature(𝑓)), signature(getsuper(𝑓))
+function operation(𝑓::AbstractSuperFeature)
+    f, p = operation(getfeature(𝑓)), getsuper(𝑓)
+    return p === Identity ? f : (f, signature(p))
+end
 
 const SuperFeatureSet = FeatureSet{<:AbstractSuperFeature}
 
-SuperFeatureSet(𝒇::AbstractVector{<:AbstractFeature}) = FeatureSet(map(SuperFeature, 𝒇))
-SuperFeatureSet(𝒇::FeatureSet) = SuperFeatureSet(map(SuperFeature, collect(𝒇)))
+function univariate(v) # An element type without pairwise features lets evaluation infer one type
+    T = typeintersect(eltype(v), SuperFeature{<:Feature})
+    (T === eltype(v) || T === Union{} || isempty(v) || !all(f -> f isa T, v)) && return v
+    return convert(Vector{T}, v)
+end
+function SuperFeatureSet(𝒇::AbstractVector{<:AbstractFeature})
+    return FeatureSet(univariate(map(SuperFeature, 𝒇)))
+end
+SuperFeatureSet(𝒇::FeatureSet) = SuperFeatureSet(getfeatures(𝒇))
 SuperFeatureSet(𝒇::SuperFeatureSet) = 𝒇
 
 function SuperFeatureSet(
@@ -94,39 +109,118 @@ end
 SuperFeatureSet(f::AbstractFeature) = SuperFeatureSet([f])
 
 # * Evaluation
-# A feature applies its function to the value of its parent. `values` remembers the parents of
-# one time series, so each is computed once, however many features or other parents use it
-compute(𝑓::AbstractFeature, x, values) = 𝑓(x)
-function compute(𝑓::SuperFeature, x, values)
-    return (getmethod ∘ getfeature)(𝑓)(supervalue(getsuper(𝑓), x, values))
+method(𝑓::AbstractFeature) = 𝑓 # A custom feature can overload its call
+method(𝑓::Feature) = getmethod(𝑓)
+function method(𝑓::AbstractSuperFeature)
+    child = getfeature(𝑓)
+    return child isa AbstractSuperFeature ? pipeline(child) : method(child)
 end
-supervalue(𝑓, x, values) = get!(() -> compute(𝑓, x, values), values, signature(𝑓))
+parentfeature(::AbstractFeature) = Identity
+parentfeature(𝑓::AbstractSuperFeature) = getsuper(𝑓)
+
+function parentindex!(parents, inputs, seen, p)
+    p === Identity && return 1
+    name = getname(p)
+    i = get(seen, name, 0)
+    if i != 0
+        sameoperation(parents[i], p) && return i + 1
+        for (j, q) in pairs(parents)
+            isequal(getname(q), name) && sameoperation(q, p) && return j + 1
+        end
+    end
+    k = p isa AbstractSuperFeature ? parentindex!(parents, inputs, seen, getsuper(p)) : 1
+    push!(parents, p)
+    push!(inputs, k)
+    seen[name] = length(parents)
+    return length(parents) + 1
+end
+
+parenttype(𝒇) = AbstractFeature
+parenttype(::FeatureSet{<:SuperFeature{F, G}}) where {F, G <: Feature} = G
+
+function preprocessing(𝒇)
+    parents, inputs, seen = Vector{parenttype(𝒇)}(), Int[], Dict{Any, Int}()
+    indices = [parentindex!(parents, inputs, seen, parentfeature(f)) for f in getfeatures(𝒇)]
+    methods = map(parentmethod, parents)
+    function prepare(x)
+        values = Vector{Any}(undef, length(inputs) + 1)
+        values[1] = x
+        for i in eachindex(inputs)
+            values[i + 1] = methods[i](values[inputs[i]])
+        end
+        return values
+    end
+    return prepare, indices
+end
+
+parentmethod(f::AbstractFeature) = method(f)
+function parentmethod(f::Feature)
+    g = getmethod(f)
+    return x -> x isa AbstractArray{<:AbstractArray} ? map(g, x) : g(x)
+end
+pipeline(f::AbstractFeature) = parentmethod(f)
+pipeline(f::AbstractSuperFeature) = method(f) ∘ pipeline(getsuper(f))
 
 function stamp(𝒇)
+    features = getfeatures(𝒇)
+    fs = map(method, features)
+    if !isempty(features)
+        p = parentfeature(first(features))
+        if all(f -> parentfeature(f) === p, features)
+            return stamp(pipeline(p), fs)
+        end
+    end
+    prepare, indices = preprocessing(𝒇)
     return function f(x)
-        values = IdDict{Any, Any}()
-        return [compute(𝑓, x, values) for 𝑓 in getfeatures(𝒇)]
+        values = prepare(x)
+        return [fs[i](values[indices[i]]) for i in eachindex(fs)]
     end
 end
-function (𝒇::SuperFeatureSet)(
-        x::AbstractVector{<:T},
-        return_type::Type = Float64
-    ) where {T <: Number}
-    F = LabelledFeatureArray(x, Vector{return_type}(undef, length(𝒇)), 𝒇)
-    F .= stamp(𝒇)(x)
-    return F
+
+function stamp(prepare, fs)
+    return function f(x)
+        y = prepare(x)
+        return [g(y) for g in fs]
+    end
+end
+function stamp(𝒇::FeatureSet{<:Feature})
+    fs = getmethod.(getfeatures(𝒇))
+    return x -> [f(x) for f in fs]
 end
 
-function (𝒇::SuperFeatureSet)(
-        X::AbstractArray{<:AbstractVector},
-        return_type::Type = Float64;
+function (𝒇::FeatureSet)(
+        x::AbstractVector{<:Number}, ::Type{T} = Float64;
         chart = Chart()
-    )
-    F = LabelledFeatureArray(X, Array{return_type}(undef, length(𝒇), size(X)...), 𝒇)
-    Fc = map(stamp(𝒇), chart, X)
-    vec(parent(F)) .= Iterators.flatten(Fc)
+    ) where {T}
+    F = convert(Vector{T}, stamp(𝒇)(x))::Vector{T}
+    return LabelledFeatureArray(x, F, 𝒇)
+end
 
-    return F
+function ispairwise end
+function allpairs end
+
+function evaluate(𝒇, X, series, ::Type{T}, chart) where {T}
+    ispairwise(𝒇) && return allpairs(𝒇, series, T, chart)
+    shape = eltype(X) <: Number ? size(X)[2:end] : size(X)
+    F = Array{T}(undef, length(𝒇), shape...)
+    nested = eltype(series) <: AbstractVector{<:AbstractArray}
+    f = nested && !(𝒇 isa SuperFeatureSet) ? 𝒇 : stamp(𝒇)
+    Fc = map(f, chart, series)
+    vec(F) .= Iterators.flatten(Fc)
+    return LabelledFeatureArray(X, F, 𝒇)
+end
+function (𝒇::FeatureSet)(
+        X::AbstractArray{<:AbstractVector}, ::Type{T} = Float64;
+        chart = Chart()
+    ) where {T}
+    return evaluate(𝒇, X, X, T, chart)
+end
+function (𝒇::FeatureSet)(
+        X::AbstractArray{<:Number, N}, ::Type{T} = Float64;
+        chart = Chart()
+    ) where {N, T}
+    series = eachslice(X; dims = ntuple(i -> i + 1, N - 1))
+    return evaluate(𝒇, X, series, T, chart)
 end
 
 # * Feature set arithmetic
@@ -152,16 +246,27 @@ end
 # ! None of these are type stable
 # Base would skip the check, via `similar`
 function joinfeatures(vectors)
-    full = filter(!isempty, vectors) # An empty set would change the type of the others
-    return FeatureSet(isempty(full) ? first(vectors) : reduce(vcat, full))
+    isempty(vectors) && throw(ArgumentError("reducing over an empty collection is not allowed"))
+    full = filter(!isempty, vectors)
+    v = reduce(vcat, isempty(full) ? vectors : full)
+    if !(eltype(v) <: AbstractSuperFeature) && !isempty(v) && all(f -> f isa AbstractSuperFeature, v)
+        v = identity.(v)
+    elseif eltype(v) <: Feature && any(x -> eltype(x) === Feature, vectors)
+        v = convert(Vector{Feature}, v)
+    end
+    return joined(eltype(v) <: AbstractSuperFeature ? univariate(v) : v, full)
 end
+joined(v, sets) = FeatureSet(v)
+features(𝒇::AbstractFeatureSet) = getfeatures(𝒇)
+features(𝑓::AbstractFeature) = [𝑓]
+features(v::AbstractVector) = v
 function Base.vcat(
         𝒇::AbstractFeatureSet, 𝒇s::Union{AbstractFeature, AbstractVector{<:AbstractFeature}}...
     )
-    return joinfeatures([𝒈 isa AbstractFeature ? [𝒈] : collect(𝒈) for 𝒈 in (𝒇, 𝒇s...)])
+    return joinfeatures([features(𝒈) for 𝒈 in (𝒇, 𝒇s...)])
 end
 function Base.reduce(::typeof(vcat), 𝒇s::AbstractVector{<:AbstractFeatureSet})
-    return joinfeatures(collect.(𝒇s))
+    return joinfeatures(getfeatures.(𝒇s))
 end
 (+)(𝒇::AbstractFeatureSet, 𝒇′::AbstractFeatureSet) = vcat(𝒇, 𝒇′)
 (+)(𝒇::AbstractFeature, 𝒇′::AbstractFeature) = FeatureSet([𝒇, 𝒇′])
@@ -390,7 +495,7 @@ end
 
 # Get the root superfeature (deepest in the chain)
 function _get_root_super(super::AbstractFeature)
-    if super isa SuperFeature
+    if super isa AbstractSuperFeature
         inner = getsuper(super)
         if inner != Identity
             return _get_root_super(inner)
@@ -404,12 +509,14 @@ _isroot(super) = _get_root_super(super) === super
 # Group features by a super, keeping supers apart if they are computed separately
 function _group_by_super(getter, features)
     groups = Pair{AbstractFeature, typeof(features)}[]
-    seen = IdDict{Any, Int}()
     for 𝑓 in features
         super = getter(𝑓)
-        i = get!(seen, signature(super)) do
+        i = findfirst(groups) do (p, _)
+            return isequal(getname(p), getname(super)) && sameoperation(p, super)
+        end
+        if isnothing(i)
             push!(groups, super => empty(features))
-            return length(groups)
+            i = length(groups)
         end
         push!(last(groups[i]), 𝑓)
     end

@@ -19,10 +19,9 @@ functionality. For compatibility with other `TimeseresFeatures` types, define:
 - `getkeywords(𝑓::AbstractFeature)
 - `getdescription(𝑓::AbstractFeature)`
 
-Feature sets compare features of the same name, and parents, by their
-`TimeseriesFeatures.Features.operation(𝑓)` (with `===`), which defaults to the feature.
-Define it for a type with mutable fields, such as a vector of keywords; otherwise, a rebuilt
-copy counts as a different feature.
+Feature sets compare features of the same name and their parents by
+`TimeseriesFeatures.Features.operation(𝑓)`, which defaults to the feature.
+Define it to omit fields that do not affect the calculation.
 """
 abstract type AbstractFeature <: Function end
 
@@ -33,6 +32,8 @@ Construct a `Feature`, which is a function annotated with a `name`, `keywords` a
 Features can be called as functions while `getname(𝑓)`, `getkeywords(𝑓)` and `getdescription(𝑓)` can be used to access the annotations.
 The function should have at minimum a method for `AbstractVector`.
 The method on vectors will be applied column-wise to `Matrix` inputs, regardless of the function methods defined for `Matrix`.
+The function must not modify its input: use `sort(x)`, not `sort!(x)`.
+Features in a set share their input, so a change by one can alter the results of others.
 
 # Examples
 ```julia
@@ -68,12 +69,28 @@ end
 
 # * Comparing features
 # For indexing: any features with the same name are the same feature
-hash(𝑓::AbstractFeature, h::UInt) = hash(𝑓.name, h)
-(Base.isequal)(𝑓::AbstractFeature, 𝑓′::AbstractFeature) = Base.isequal(hash(𝑓), hash(𝑓′))
-# For feature sets: the functions and parents of a feature, to compare with `===`
+hash(𝑓::AbstractFeature, h::UInt) = hash(getname(𝑓), h)
+(Base.isequal)(𝑓::AbstractFeature, 𝑓′::AbstractFeature) = isequal(getname(𝑓), getname(𝑓′))
 operation(𝑓::AbstractFeature) = 𝑓 # Other types may hold anything
 operation(𝑓::Feature) = getmethod(𝑓)
 signature(𝑓::AbstractFeature) = getname(𝑓), operation(𝑓) # Parents are told apart by name as well
+
+function samevalue(a, b)
+    a === b && return true
+    T = typeof(a)
+    T === typeof(b) || return false
+    if a isa Union{Array, BitArray} # Other arrays can hold more than their elements
+        axes(a) == axes(b) || return false
+        return all(i -> samevalue(a[i], b[i]), eachindex(a, b))
+    elseif a isa Union{AbstractString, BigInt}
+        return isequal(a, b)
+    elseif a isa BigFloat
+        return precision(a) == precision(b) && isequal(a, b)
+    end
+    (isbitstype(T) || ismutabletype(T) || a isa Union{Type, Ref, AbstractDict, IO}) && return false
+    return all(i -> samevalue(getfield(a, i), getfield(b, i)), 1:fieldcount(T))
+end
+sameoperation(a, b) = a === b || samevalue(operation(a), operation(b))
 
 # * Display
 function commasep(x)

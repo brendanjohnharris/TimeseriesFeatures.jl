@@ -519,7 +519,7 @@ end
     end
     TimeseriesFeatures.getname(𝑓::Tagged) = 𝑓.name
     tagged() = Tagged(:t, ["tag"])
-    @test_throws "look different, so refusing to decide" FeatureSet([tagged(), tagged()])
+    @test length(FeatureSet([tagged(), tagged()])) == 1
     TimeseriesFeatures.Features.operation(𝑓::Tagged) = Tagged, Tuple(𝑓.tags)
     @test length(FeatureSet([tagged(), tagged()])) == 1
 end
@@ -988,9 +988,8 @@ end
     @test isnan(TimeseriesTools.timescale(Timeseries(ones(100), 1:100))) # no crossing
     using DimensionalData.Dates
     y = Timeseries([1.0, 2, 3, 2, 1], Date(2020):Day(1):Date(2020, 1, 5))
-    if VERSION ≥ v"1.11" # Julia 1.10 installs TimeseriesBase 0.2, without sampling rates for dates
-        @test TimeseriesTools.timescale(y) * samplingrate(y) ≈ firstcrossingacf(parent(y))
-    end
+    using TimeseriesTools.Unitful: @u_str
+    @test TimeseriesTools.timescale(y) ≈ firstcrossingacf(parent(y)) * 86400u"s"
 end
 
 @testitem "Calculation type stability" setup = [Setup] begin
@@ -1126,4 +1125,342 @@ end
 
     # * `name` remains overridable, for distinguishing a custom `psd`
     @test getnames(BandPower(0:5:50; fs, name = :Alt))[1] == :Alt_0_5
+end
+
+@testitem "Joining wide feature vectors" setup = [Setup] begin
+    X = [1 2; 3 0]
+    𝒑 = FeatureSet(AbstractFeature[Pearson]) + FeatureSet(Covariance)
+    @test 𝒑(X)[:Pearson] ≈ [1 -1; -1 1]
+    @test 𝒑(X)[:Covariance] == [2 -2; -2 2]
+    @test 𝒑(X[:, 1], X[:, 2]) ≈ [-1, -2]
+
+    calls = Ref(0)
+    p = Feature(x -> (calls[] += 1; sum(x)), :total)
+    part(n) = FeatureSet(AbstractFeature[SuperFeature(identity, n, "", [""], p)])
+    𝒈 = part(:a) + part(:b)
+    @test 𝒈 isa SuperFeatureSet
+    @test 𝒈(1:3) == [6, 6]
+    @test calls[] == 1
+    @test_throws ArgumentError reduce(vcat, FeatureSet[])
+end
+
+@testitem "Parents before children" setup = [Setup] begin
+    events = Symbol[]
+    p = Feature(x -> (push!(events, :p); sum(x)), :p)
+    q = SuperFeature(x -> (push!(events, :q); 2x), :q, "", [""], p)
+    child(n, parent) = SuperFeature(x -> (push!(events, n); x), n, "", [""], parent)
+    𝒈 = SuperFeatureSet([child(:a, p), child(:b, q)])
+    @test 𝒈(1:3) == [6, 12]
+    @test events == [:p, :q, :a, :b]
+end
+
+@testitem "Custom super features and sets" setup = [Setup] begin
+    struct Derived <: TimeseriesFeatures.SuperFeatures.AbstractSuperFeature
+        name::Symbol
+        parent::Feature
+    end
+    TimeseriesFeatures.getname(f::Derived) = f.name
+    TimeseriesFeatures.getsuper(f::Derived) = f.parent
+    TimeseriesFeatures.getfeature(::Derived) = Identity
+    calls = Ref(0)
+    p = Feature(x -> (calls[] += 1; sum(x)), :total)
+    𝒈 = FeatureSet([Derived(:a, p), Derived(:b, p)])
+    @test 𝒈(1:5) == [15, 15]
+    @test calls[] == 1
+
+    struct Library <: AbstractFeatureSet
+        features::Vector{Feature}
+    end
+    TimeseriesFeatures.getfeatures(s::Library) = s.features
+    lib = filter(==(μ), Library([μ, σ]))
+    @test lib isa Library
+    @test getfeatures(lib) == [μ]
+end
+
+@testitem "Unknown crossing positions" setup = [Setup] begin
+    @test isnan(firstcrossing([NaN, 1.0, -2.0]))
+    @test isnan(firstcrossing([1.0, 2.0], NaN))
+    @test isnan(firstcrossing([1.0, NaN, -1.0]))
+    @test firstcrossing([1.0, NaN, 1.0, -1.0]) == 3.5
+    @test isnothing(firstcrossing([1.0, NaN, 2.0]))
+end
+
+@testitem "Phase series and differences" setup = [Setup] begin
+    δ = [0.0, π, π / 2]
+    D = [δ zeros(3)]
+    𝒑 = SuperFeatureSet([PPC, PLV])
+    @test PPC(δ) == PLV(δ) == 1
+    @test 𝒑(δ) == [1, 1]
+    @test FeatureSet([PPC, PLV])(δ) == [1, 1]
+    @test_throws "equal lengths" 𝒑([δ, [0.0, π]])
+    @test_throws "equal lengths" PLV(δ, [0.0])
+    d = DimArray(δ, Ti(1:3); name = :trace, metadata = (trial = 1,), refdims = (Y(2),))
+    F = 𝒑(d)
+    @test DimensionalData.name(F) == :trace
+    @test DimensionalData.metadata(F) == (trial = 1,)
+    @test refdims(F) == (Y(2),)
+
+    ppc(x) = mean([cos(x[i] - x[j]) for i in eachindex(x) for j in 1:(i - 1)])
+    plv(x) = abs(sum(cis, x)) / length(x)
+    a, b = TimeseriesFeatures.PPC_difference, TimeseriesFeatures.PLV_difference
+    @test a isa Feature && b isa Feature
+    @test a(δ) ≈ ppc(δ)
+    @test b(δ) ≈ plv(δ)
+    @test a(D) ≈ [ppc(δ), 1]
+    @test b(D) ≈ [plv(δ), 1]
+    @test getnames(a + b) == [:PPC_difference, :PLV_difference]
+    @test (a + b)(δ) ≈ [ppc(δ), plv(δ)]
+    @test (a + b)(D) ≈ [ppc(δ) 1; plv(δ) 1]
+    @test (𝒑 + a + b)(D) ≈ [1 1; 1 1; ppc(δ) 1; plv(δ) 1]
+end
+
+@testitem "Z-score precision" setup = [Setup] begin
+    using TimeseriesTools.Unitful: @u_str
+    using TimeseriesFeatures: z_score
+    for off in (0, 1000, 10^7), T in (Float16, Float32, Int)
+        T == Float16 && off > 1000 && continue
+        y = T.(off .+ repeat([0, 1, 0, 2], 256))
+        b = BigFloat.(y)
+        c = b .- sum(b) / length(b)
+        z = c ./ sqrt(sum(abs2, c) / (length(b) - 1))
+        @test z_score(y) isa Vector{Float64}
+        @test z_score(y) ≈ z rtol = 1.0e-8
+    end
+    @test isempty(z_score(Float32[]))
+    @test z_score(x) == (x .- mean(x)) ./ std(x)
+    @test eltype(z_score(BigFloat[1, 2, 3])) === BigFloat
+    @test z_score(Float32[1, 2, 3]u"m") ≈ [-1, 0, 1]
+    d = DimArray(Float32[1, 2, 3], Ti(1:3))
+    @test dims(z_score(d)) == dims(d)
+    @test eltype(z_score(d)) === Float64
+end
+
+@testitem "Charted pairwise sets" setup = [Setup] begin
+    X = [1 2; 3 0]
+    d = DimArray(X, (Ti(1:2), Dim{:channel}([:a, :b])))
+    for 𝒑 in (FeatureSet([Pearson]), SuperFeatureSet([Pearson]), PairwiseSuperFeatureSet([SuperFeature(Pearson)]))
+        for chart in (Chart(Sequential()), Chart(Threaded()))
+            for series in (X, collect(eachcol(X)), d)
+                @test 𝒑(series; chart) == 𝒑(series)
+                @test only(𝒑(series; chart)) ≈ [1 -1; -1 1]
+            end
+            @test dims(only(𝒑(d; chart))) == (dims(d, 2), dims(d, 2))
+        end
+    end
+end
+
+@testitem "Pairwise subsets" setup = [Setup] begin
+    X = [0.0 0; π 0]
+    m = SuperFeatureSet([PPC, μ])
+    for s in (m[1:1], map(identity, m[1:1]), filter(==(m[1]), m), m ∩ PPC, setdiff(m, m[2:2]), m[1:1] ∪ PPC)
+        @test only(s(X)) ≈ [1 -1; -1 1]
+    end
+end
+
+@testitem "Calendar and fixed time steps" setup = [Setup] begin
+    using DimensionalData.Dates
+    using TimeseriesTools: Timeseries, timescale
+    using TimeseriesTools.Unitful: @u_str
+    z = [1.0, 1, 0, 0, -1, -1]
+    t(x, Δ) = timescale(Timeseries(x, range(DateTime(2020); step = Δ, length = length(x))))
+    for (Δ, seconds) in ((Week(1), 604800), (Day(1), 86400), (Hour(2), 7200), (Second(1), 1), (Millisecond(2), 0.002))
+        a, b, c = t(z, Δ), t([1.0, 0, -1, 0], Δ), t(ones(6), Δ)
+        @test a ≈ 2seconds * u"s"
+        @test b ≈ seconds * u"s"
+        @test isnan(c)
+        @test typeof(a) == typeof(b) == typeof(c)
+        y = Timeseries(z, range(DateTime(2020); step = Δ, length = 6))
+        f = timescale(y, Val(:ac_crossing); threshold = 0.75) # r(0) = 1, r(1) = 1/2
+        @test f ≈ 0.5seconds * u"s"
+        @test typeof(f) == typeof(a)
+    end
+    for Δ in (Month(1), Year(1))
+        @test t(z, Δ) == 2Δ
+        @test isnan(t(ones(6), Δ))
+        y = Timeseries(z, range(DateTime(2020); step = Δ, length = 6))
+        @test_throws "fractional" timescale(y, Val(:ac_crossing); threshold = 0.75)
+    end
+end
+
+@testitem "BandPower numeric arguments" setup = [Setup] begin
+    a = BandPower(0:1; fs = 64)
+    for fs in (64.0f0, big(64), 64 // 1, big(64.0))
+        @test length(a ∪ BandPower(0:1; fs)) == 1
+        b = a + BandPower(1:2; fs)
+        @test occursin("(1 → 2 features)", sprint(show, MIME("text/plain"), b))
+    end
+    @test length(a ∪ BandPower(Float32[-0.0, 1]; fs = 64)) == 1
+    @test length(BandPower([0, 1 // 2]) ∪ BandPower([0.0, 0.5])) == 1
+    @test getnames(BandPower(Float32[0.1, 0.5]; fs = 44.1f0)) == [Symbol("BandPower_44.1_0.1_0.5")]
+    @test length(BandPower([0, 10, 10, 20])) == 3
+    @test_throws ArgumentError BandPower([0, 1, 1, 1, 2])
+    @test_throws "band" BandPower([0, 1, 2, 0, 1])
+    fs = Int64(2)^54
+    edges = [fs ÷ 2, fs ÷ 2 + 1]
+    y = [1.0, -1.0] # all power at the Nyquist frequency
+    @test only(BandPower(edges; fs, psd = x -> DSP.periodogram(x; fs))(y)) ≈ 1
+    @test only(BandPower(edges; fs)(repeat(y, 16))) ≈ 0.5 # four-sample Hann window
+end
+
+@testitem "Stacked cell dimensions" setup = [Setup] begin
+    a = DimArray([1, 2], Ti(1:2))
+    for b in (DimArray([3, 4], Ti(5:6)), DimArray([3, 4], Y(1:2)))
+        @test_throws DimensionMismatch stack(FeatureArray([a, b], [:f, :g]))
+        @test_throws DimensionMismatch stack(FeatureArray(reshape([a, b], 1, 2), [:f]))
+    end
+    F = FeatureArray(fill(a, 1, 2), [:f]; name = :run, metadata = (trial = 1,), refdims = (Y(2),))
+    @test_throws ArgumentError stack(FeatureArray(Vector{Int}[], Symbol[]))
+    S = stack(F)
+    @test S[:f, 2, At(2)] == 2
+    @test DimensionalData.name(S) == :run
+    @test DimensionalData.metadata(S) == (trial = 1,)
+    @test refdims(S) == (Y(2),)
+end
+
+@testitem "Crossings of dates and numbers" setup = [Setup] begin
+    using DimensionalData.Dates
+    using TimeseriesTools.Unitful: @u_str
+    for (a, Δ) in ((Date(2020), Day(1)), (DateTime(2020), Hour(1)), (Time(1), Minute(1)), (Second(1), Second(1)))
+        @test firstcrossing([a, a + 2Δ], a + Δ) == 1.5
+    end
+    @test firstcrossing([2 // 3, -1 // 3]) === 5 // 3
+    @test firstcrossing([1, -1]) === 1.5
+    @test firstcrossing(big.([1, -1])) isa BigFloat
+    @test firstcrossing([1, 3], 2.0f0) === 1.5f0
+    @test firstcrossing(UInt8[200, 100], 150) == 1.5
+    @test firstcrossing(Int8[126, -120], Int8(3)) == 1.5
+    for n in (Int64(2)^54, big(2)^300)
+        @test firstcrossing([n, n + 3], n + 2) ≈ 5 / 3
+        @test firstcrossing([n, n + 2]u"ms", (n + 1)u"ms") == 1.5
+    end
+    @test firstcrossing([typemax(UInt128), UInt128(0)], typemax(UInt128) ÷ 3) ≈ 5 / 3
+    @test firstcrossing([1, 3]u"s", 2000u"ms") == 1.5
+end
+
+@testitem "Pairwise names and return types" setup = [Setup] begin
+    X = [1 2; 3 0]
+    @test SuperFeatureSet([Pearson, Covariance])(X, :Covariance) == [2 -2; -2 2]
+    𝒑 = SuperFeatureSet([PPC])
+    D = [0.0 0; π 0]
+    for series in (D, collect(eachcol(D)))
+        @test only(𝒑(series, Float32)) isa Matrix{Float32}
+        @test only(𝒑(series, Float32)) ≈ [1 -1; -1 1]
+    end
+    s = FeatureSet([Pearson, Covariance]) ∪ FeatureSet(Feature[])
+    @test s([1.0, 2.0, 3.0]) ≈ [1, 1]
+    @test s(X; chart = Chart())[:Covariance] == [2 -2; -2 2]
+end
+
+@testitem "Shared input" setup = [Setup] begin
+    y = copy(x)
+    for f in (AC, Partial_AC, CR_RAD, CR_RAD_raw, TimeseriesFeatures.zᶠ, BandPower(0:2), PPC_Analytic_Phase, PLV_Analytic_Phase)
+        f(x)
+        @test x == y
+    end
+    calls = Ref(0)
+    p = Feature(x -> (calls[] += 1; copy(x)), :buffer)
+    𝒑 = SuperFeatureSet([SuperFeature(PPC, p), SuperFeature(PLV, p)])
+    @test 𝒑([0.0 0; π 0])[:PPC] ≈ [1 -1; -1 1]
+    @test calls[] == 2
+
+    calls[] = 0
+    q = SuperFeature(sum, :sum, "", [""], p)
+    𝒈 = FeatureSet(SuperFeature[SuperFeature(first, :a, "", [""], p), SuperFeature(identity, :b, "", [""], q)])
+    @test 𝒈([1 2; 3 4]) == [1 2; 4 6]
+    @test calls[] == 2
+end
+
+@testitem "Mapping repeated names" setup = [Setup] begin
+    s = FeatureSet([μ, σ])[[1, 2, 1]]
+    @test getnames(map(identity, s)) == [:mean, :std, :mean]
+    @test getnames(map(SuperFeature, s)) == [:mean, :std, :mean]
+    s[2] = Feature(sum, :mean)
+    @test getfeatures(map(identity, s)) == [μ, s[2], μ]
+    @test_throws ArgumentError map(f -> Feature(getmethod(f), :same), 𝒇₂)
+    @test_throws ArgumentError map(f -> Feature(getmethod(f), :mean), 𝒇₂)
+    @test length(map(Returns(μ), 𝒇₂)) == 2
+end
+
+@testitem "Rebuilt features" setup = [Setup] begin
+    struct Settings{T}
+        weights::T
+        label::String
+    end
+    weighted(s) = x -> sum(x .* s.weights) + length(s.label)
+    make(w) = Feature(abs ∘ weighted(Settings(w, join(["a", "b"]))), :score)
+    @test length(make([1, 2]) + make([1, 2])) == 1
+    @test_throws ArgumentError make([1, 2]) + make([1, 3])
+    @test_throws ArgumentError make([1, 2]) + make([1.0, 2.0])
+    labelled(t) = make(DimArray([1, 2], Ti(t)))
+    @test length(labelled(1:2) + labelled(1:2)) == 1
+    @test_throws ArgumentError labelled(1:2) + labelled(5:6)
+    window(w) = BandPower(0:1; psd = x -> welch_pgram(x, 64; window = w))
+    @test length(window(hanning(64)) ∪ window(hanning(64))) == 1
+    state(v) = Feature(x -> (v, x), :state)
+    for new in (() -> Ref(1), () -> Dict(:a => 1), () -> IOBuffer(), () -> StatsBase.Random.Xoshiro(1))
+        v = new()
+        @test length(state(v) + state(v)) == 1
+        @test_throws ArgumentError state(v) + state(new())
+        @test_throws ArgumentError state([v]) + state([new()])
+    end
+    @test_throws ArgumentError Feature(x -> sum(x), :s) + Feature(x -> sum(x), :s)
+    @test length(FeatureSet(AbstractFeature[μ]) ∪ FeatureSet(AbstractFeature[SuperFeature(μ)])) == 1
+
+    calls = Ref(0)
+    parentof(w) = Feature(x -> (calls[] += 1; x .* w), :weighted)
+    for q in (parentof([1, 2]), SuperFeature(parentof([1, 2])))
+        calls[] = 0
+        s = SuperFeatureSet([SuperFeature(μ, parentof([1, 2])), SuperFeature(σ, q)])
+        @test s([1, 2]) ≈ [2.5, sqrt(4.5)]
+        @test calls[] == 1
+    end
+end
+
+@testitem "Feature storage" setup = [Setup] begin
+    function filled()
+        s = FeatureSet(Vector{Feature}(undef, 2))
+        s[1], s[2] = μ, σ
+        return getnames(s)
+    end
+    @test filled() == [:mean, :std]
+    v = Vector{Feature}(undef, 3)
+    v[1], v[3] = μ, Feature(sum, :mean)
+    @test_throws ArgumentError FeatureSet(v)
+
+    struct Tagged <: AbstractFeature
+        name::String
+    end
+    TimeseriesFeatures.getname(f::Tagged) = f.name
+    TimeseriesFeatures.getmethod(::Tagged) = sum
+    @test getnames(FeatureSet([Tagged("total")])) == ["total"]
+    @test FeatureSet([Tagged("total")])(1:3) == [6]
+
+    s = FeatureSet(SuperFeature[SuperFeature(PPC)])
+    @test eltype(s) === SuperFeature
+    @test only(s([0.0 0; π 0])) ≈ [1 -1; -1 1]
+    @test (s[1] = SuperFeature(μ)) isa SuperFeature
+    @test s([1 2; 3 4]) == [2 3]
+    a, b = FeatureSet(Feature[]), FeatureSet(SuperFeature[])
+    @test a ∪ b isa SuperFeatureSet
+    @test b ∪ a isa SuperFeatureSet
+    t = FeatureSet(Identity) ∪ a
+    @test (t[1] = Feature(sum)) isa Feature
+    @test t([1, 2]) == [3]
+end
+
+@testitem "Short series and inference" setup = [Setup] begin
+    using TimeseriesTools: Timeseries, timescale
+    @test_throws "τ must be an integer" RAD([1.0], 0.75)
+    @test RAD(Float32[1], 0, false) === NaN32
+    @test RAD(ones(Float32, 6), :τ) === NaN32
+    @test timescale(Timeseries(ones(Float32, 6), 1:6)) === NaN32
+    if VERSION ≥ v"1.12.0"
+        z = Float32[1, 1, 0, 0, -1, -1]
+        @test (@inferred CR_RAD_raw(z)) isa Float32
+        @test (@inferred timescale(Timeseries(z, 1:6))) === 2.0f0
+        @test (@inferred FeatureSet([SuperFeature(Identity)])) isa SuperFeatureSet
+        @test (@inferred (AC + CR_RAD)(X)) isa FeatureArray{Float64, 2}
+        F = FeatureArray(BitVector([1, 0]), [:a, :b])
+        @test parent(@inferred F[[:b, :a]]) == BitVector([0, 1])
+    end
 end

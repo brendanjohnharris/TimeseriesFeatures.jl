@@ -31,7 +31,7 @@ function pairwisephaseconsistency(x::AbstractVector) # Eq. 14 of Vinck 2010
     return (2 / (N * (N - 1))) * sum(Δ)
 end
 function pairwisephaseconsistency(x::AbstractVector, y::AbstractVector)
-    @assert length(x) == length(y)
+    length(x) == length(y) || throw(DimensionMismatch("phase pairs need equal lengths"))
     return pairwisephaseconsistency(y .- x)
 end
 
@@ -41,12 +41,17 @@ PPC = PairwiseFeature(
     ["synchrony", "phase"]
 ) # Assumes phase time series
 
+const PPC_difference = Feature(
+    pairwisephaseconsistency, :PPC_difference,
+    "Pairwise phase consistency of phase differences", ["synchrony", "phase"]
+)
+
 PPC_Analytic_Phase = SuperFeature(PPC, Analytic_Phase; merge = true)
 
 phaselockingvalue(x::AbstractVector) = exp.(im .* x) |> mean |> abs
 
 function phaselockingvalue(x::AbstractVector, y::AbstractVector)
-    @assert length(x) == length(y)
+    length(x) == length(y) || throw(DimensionMismatch("phase pairs need equal lengths"))
     return phaselockingvalue(y .- x)
 end
 
@@ -54,6 +59,11 @@ PLV = PairwiseFeature(
     phaselockingvalue, :PLV,
     "The phase-locking value", ["synchrony", "phase"]
 ) # Assumes phase time series
+
+const PLV_difference = Feature(
+    phaselockingvalue, :PLV_difference,
+    "Phase-locking value of phase differences", ["synchrony", "phase"]
+)
 
 PLV_Analytic_Phase = SuperFeature(PLV, Analytic_Phase; merge = true)
 
@@ -72,8 +82,18 @@ Implemented by `DSPExt` (loaded with `using DSP`).
 function bandpower end
 bandpower(::Any...) = _needsdsp()
 
-_numname(x) = x isa AbstractFloat && isinteger(x) ? Integer(x) : x # 1000 and 1000.0 alike
-_numvalue(x) = x isa Integer ? float(x) : x # so 1000 and 1000.0 also give identical functions
+_numvalue(x) = x
+function _numvalue(x::Real)
+    iszero(x) && return 0.0
+    y = Float64(x)
+    y == x && return y
+    return x isa Integer ? big(x) : x # Too large for Float64
+end
+function _numname(x)
+    y = _numvalue(x)
+    y isa Real && isinteger(y) && return BigInt(y)
+    return x isa AbstractFloat ? x : y # 0.1f0 is named 0.1
+end
 _welch(fs) = x -> maybe_welch_pgram(x; fs)
 _band(lo, hi) = p -> bandpower(p, lo, hi)
 
@@ -114,9 +134,11 @@ function BandPower(
         "Power spectral density (fs = $fs)", ["spectral"]
     )
     bands = collect(zip(edges[1:(end - 1)], edges[2:end]))
+    names = [Symbol(name, :_, _numname(lo), :_, _numname(hi)) for (lo, hi) in bands]
+    allunique(names) || throw(ArgumentError("two bands have the same name. Check the band edges."))
     return SuperFeatureSet(
         [_band(_numvalue(lo), _numvalue(hi)) for (lo, hi) in bands],
-        [Symbol(name, :_, _numname(lo), :_, _numname(hi)) for (lo, hi) in bands],
+        names,
         ["Power in the frequency band [$lo, $hi)" for (lo, hi) in bands],
         [["spectral", "power"] for _ in bands],
         super

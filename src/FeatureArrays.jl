@@ -61,12 +61,17 @@ DimensionalData.dimconstructor(::FeatDim) = FeatureArray
 
 # * Need to overload stack for cases where the inner arrays are DimArrays
 function Base.stack(A::FeatureArray)
+    if any(x -> size(x) != size(first(A)) || dims(x) != dims(first(A)), A)
+        throw(DimensionMismatch("stack requires cells with the same dimensions and lookups"))
+    end
     S = stack(DimArray(A); dims = 1)
-    S isa FeatureArray && return S # DimensionalData < 0.30
-    S isa DimArray && return FeatureArray(S)
     cell = first(A)
+    data = S isa AbstractDimArray ? parent(S) : S
     inner = cell isa AbstractDimArray ? dims(cell) : map(_ -> AnonDim(), size(cell))
-    return FeatureArray(reshape(S, size(A)..., size(cell)...), (dims(A)..., inner...))
+    return FeatureArray(
+        reshape(data, size(A)..., size(cell)...), (dims(A)..., inner...);
+        name = name(A), metadata = metadata(A), refdims = refdims(A)
+    )
 end
 
 function FeatureArray(
@@ -177,7 +182,7 @@ end
 setindex!(A::AbstractFeatureVector, x, 𝑓::FeatureUnion) = setindex!(A, x, fidx(𝑓))
 
 # * In these cases, just indexing features, we can actually be type stable
-function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureArray{<:Any, 1, <:Any, <:Vector}}
+function getindex(A::T, 𝑓::FeatureSetUnion)::T where {T <: AbstractFeatureArray{<:Any, 1, <:Any, <:Union{Vector, BitVector}}}
     return getindex(A, fidx(𝑓))
 end
 
@@ -216,6 +221,9 @@ FeatureVector = FeatureArray{T, 1} where {T}
 
 function FeatureArray(X::AbstractArray, 𝒇::AbstractFeatureSet, args...; kwargs...)
     return FeatureArray(X::AbstractArray, getnames(𝒇), args...; kwargs...)
+end
+function FeatureArray(X::AbstractArray, 𝒇::AbstractFeatureSet; kwargs...)
+    return FeatureArray(X, (_featuredim(getnames(𝒇)), fill(AnonDim(), ndims(X) - 1)...); kwargs...)
 end
 
 function (FeatureArray{T, N} where {T})(
@@ -271,33 +279,6 @@ function LabelledFeatureArray(
         metadata = DimensionalData.metadata(x),
         refdims = DimensionalData.refdims(x), kwargs...
     )
-end
-
-function (𝒇::FeatureSet)(
-        x::AbstractVector{<:T},
-        return_type::Type = Float64
-    ) where {T <: Number}
-    y = [𝑓(x) for 𝑓 in 𝒇]
-    y = convert(Vector{return_type}, y)
-    return y = LabelledFeatureArray(x, y, 𝒇)
-end
-function (𝒇::FeatureSet)(
-        X::AbstractArray{<:AbstractVector}, return_type::Type = Float64;
-        chart = Chart()
-    )
-    F = LabelledFeatureArray(X, Array{return_type}(undef, length(𝒇), size(X)...), 𝒇)
-    Fc = map(𝒇, chart, X)
-    vec(parent(F)) .= Iterators.flatten(Fc)
-    return F
-end
-function (𝒇::FeatureSet)(
-        X::AbstractArray{T, N}, return_type::Type = Float64;
-        kwargs...
-    ) where {T <: Number, N}
-    dims = ntuple(i -> i + 1, N - 1)
-    F = LabelledFeatureArray(X, Array{return_type}(undef, length(𝒇), size(X)[2:end]...), 𝒇)
-    F .= 𝒇(eachslice(X; dims); kwargs...)
-    return F
 end
 
 (𝑓::AbstractFeature)(𝒳::AbstractDimStack) = map(𝑓, 𝒳)
