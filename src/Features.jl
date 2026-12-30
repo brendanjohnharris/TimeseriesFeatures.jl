@@ -32,6 +32,8 @@ Construct a `Feature`, which is a function annotated with a `name`, `keywords` a
 Features can be called as functions while `getname(𝑓)`, `getkeywords(𝑓)` and `getdescription(𝑓)` can be used to access the annotations.
 The function should have at minimum a method for `AbstractVector`.
 The method on vectors will be applied column-wise to `Matrix` inputs, regardless of the function methods defined for `Matrix`.
+The function must not modify its input: use `sort(x)`, not `sort!(x)`.
+Features in a set share their input, so a change by one can alter the results of others.
 
 # Examples
 ```julia
